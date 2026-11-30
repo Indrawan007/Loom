@@ -1688,13 +1688,25 @@ impl SimpleComponent for App {
                             #[wrap(Some)]
                             set_popover = &gtk::Popover {
                                 #[wrap(Some)]
-                                set_child = &gtk::Box {
-                                    set_orientation: gtk::Orientation::Vertical,
-                                    set_spacing: 8,
-                                    set_margin_all: 10,
-                                    set_width_request: 306,
+                                set_child = &gtk::ScrolledWindow {
+                                    set_hscrollbar_policy: gtk::PolicyType::Never,
+                                    set_vscrollbar_policy: gtk::PolicyType::Automatic,
+                                    set_propagate_natural_height: true,
+                                    set_propagate_natural_width: true,
+                                    set_min_content_height: 160,
+                                    set_max_content_height: 400,
 
-                                    // Active Vault Identity Summary Card
+                                    #[wrap(Some)]
+                                    set_child = &gtk::Box {
+                                        set_orientation: gtk::Orientation::Vertical,
+                                        set_spacing: 8,
+                                        set_margin_top: 10,
+                                        set_margin_bottom: 10,
+                                        set_margin_start: 10,
+                                        set_margin_end: 12,
+                                        set_width_request: 306,
+
+                                        // Active Vault Identity Summary Card
                                     gtk::Box {
                                         #[watch]
                                         set_visible: model.vault.is_some(),
@@ -1942,7 +1954,8 @@ impl SimpleComponent for App {
                                             },
                                         },
                                     },
-                                }
+                                    },
+                                },
                             },
                         },
 
@@ -2019,13 +2032,25 @@ impl SimpleComponent for App {
                             #[wrap(Some)]
                             set_popover = &gtk::Popover {
                                 #[wrap(Some)]
-                                set_child = &gtk::Box {
-                                    set_orientation: gtk::Orientation::Vertical,
-                                    set_spacing: 10,
-                                    set_margin_all: 12,
-                                    set_width_request: 344,
+                                set_child = &gtk::ScrolledWindow {
+                                    set_hscrollbar_policy: gtk::PolicyType::Never,
+                                    set_vscrollbar_policy: gtk::PolicyType::Automatic,
+                                    set_propagate_natural_height: true,
+                                    set_propagate_natural_width: true,
+                                    set_min_content_height: 220,
+                                    set_max_content_height: 420,
 
-                                    // 1. Paper / Theme Swatches
+                                    #[wrap(Some)]
+                                    set_child = &gtk::Box {
+                                        set_orientation: gtk::Orientation::Vertical,
+                                        set_spacing: 8,
+                                        set_margin_top: 10,
+                                        set_margin_bottom: 12,
+                                        set_margin_start: 12,
+                                        set_margin_end: 14,
+                                        set_width_request: 344,
+
+                                        // 1. Paper / Theme Swatches
                                     gtk::Label {
                                         #[watch]
                                         set_label: model.locale.tr("TEMA KERTAS", "APPEARANCE"),
@@ -2635,7 +2660,8 @@ impl SimpleComponent for App {
                                             },
                                         },
                                     },
-                                }
+                                    },
+                                },
                             },
                         },
                     },

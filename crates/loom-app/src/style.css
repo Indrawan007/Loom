@@ -43,7 +43,7 @@ paned > separator {
     background-color: alpha(@card_bg_color, 0.76);
     border: 1px solid alpha(@borders, 0.45);
     border-radius: 11px;
-    padding: 10px 12px;
+    padding: 8px 10px;
 }
 
 .paper-swatch-btn {
@@ -107,7 +107,7 @@ paned > separator {
 
 .studio-mode-row {
     border-radius: 9px;
-    padding: 7px 10px;
+    padding: 6px 9px;
 }
 
 .studio-mode-title {

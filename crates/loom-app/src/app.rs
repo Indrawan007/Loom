@@ -95,6 +95,8 @@ pub enum AppMsg {
     AutoSaveTick(u64),
     /// Immediately writes any pending buffer modifications atomically (`Ctrl+S` or file switch).
     SaveNow,
+    ResolveConflict { path: PathBuf, original_local: String, disk: String, merged: Option<String> },
+    SaveConflictCopy { path: PathBuf, original_local: String, output: PathBuf },
     RequestQuit,
     /// Triggered when the user edits Status, POV, Synopsis, or Author Notes in Right Inspector.
     InspectorMetadataEdited,
@@ -503,6 +505,7 @@ pub struct App {
     watcher: Option<VaultWatcher>,
     disk_baselines: HashMap<PathBuf, String>,
     conflict_window: Option<gtk::Window>,
+    conflict_sender: relm4::Sender<AppMsg>,
 
     manuscript_items: FactoryVecDeque<BinderItem>,
     worldbuilding_items: FactoryVecDeque<BinderItem>,
@@ -1205,14 +1208,16 @@ impl App {
         content.append(&info);
         let panes = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         panes.set_vexpand(true);
-        for (heading, value) in [("Perubahan lokal", local), ("Versi di disk", disk.unwrap_or("Berkas tidak dapat dibaca atau telah dihapus."))] {
+        let mut local_view = None;
+        for (heading, value) in [("Versi lokal (dapat diedit untuk menggabungkan)", local), ("Versi di disk", disk.unwrap_or("Berkas tidak dapat dibaca atau telah dihapus."))] {
             let column = gtk::Box::new(gtk::Orientation::Vertical, 4);
             column.set_hexpand(true);
             let label = gtk::Label::new(Some(heading));
             label.set_xalign(0.0);
             column.append(&label);
             let view = gtk::TextView::new();
-            view.set_editable(false);
+            view.set_editable(local_view.is_none());
+            if local_view.is_none() { local_view = Some(view.clone()); }
             view.set_monospace(true);
             view.buffer().set_text(value);
             let scroll = gtk::ScrolledWindow::new();
@@ -1231,6 +1236,54 @@ impl App {
             button.clipboard().set_text(&snapshot);
             label.set_text("Salinan lokal disalin ke clipboard. Simpan di tempat lain sebelum menutup Loom. Editor lokal belum diubah.");
         });
+        let save_copy = gtk::Button::with_label("Simpan salinan lokal…");
+        let tx = self.conflict_sender.clone();
+        let source_path = path.to_path_buf();
+        let original = local.to_string();
+        let parent = window.clone();
+        save_copy.connect_clicked(move |_| {
+            let dialog = gtk::FileDialog::builder().title("Simpan salinan pemulihan")
+                .initial_name("salinan-pemulihan.md").modal(true).build();
+            let tx = tx.clone();
+            let path = source_path.clone();
+            let original_local = original.clone();
+            dialog.save(Some(&parent), gtk::gio::Cancellable::NONE, move |result| {
+                if let Ok(file) = result {
+                    if let Some(output) = file.path() {
+                        let _ = tx.send(AppMsg::SaveConflictCopy { path, original_local, output });
+                    }
+                }
+            });
+        });
+        actions.append(&save_copy);
+        if let Some(disk) = disk {
+            let load = gtk::Button::with_label("Buang lokal & muat disk");
+            load.add_css_class("destructive-action");
+            let tx = self.conflict_sender.clone();
+            let path = path.to_path_buf();
+            let original_local = local.to_string();
+            let disk = disk.to_string();
+            let weak = window.downgrade();
+            load.connect_clicked(move |_| {
+                let _ = tx.send(AppMsg::ResolveConflict { path: path.clone(), original_local: original_local.clone(), disk: disk.clone(), merged: None });
+                if let Some(window) = weak.upgrade() { window.close(); }
+            });
+            actions.append(&load);
+            let merge = gtk::Button::with_label("Gunakan teks lokal yang diedit");
+            let tx = self.conflict_sender.clone();
+            let path = path.to_path_buf();
+            let original_local = local.to_string();
+            let disk = disk.to_string();
+            let view = local_view.expect("local conflict view");
+            let weak = window.downgrade();
+            merge.connect_clicked(move |_| {
+                let buffer = view.buffer();
+                let merged = buffer.text(&buffer.start_iter(), &buffer.end_iter(), true).to_string();
+                let _ = tx.send(AppMsg::ResolveConflict { path: path.clone(), original_local: original_local.clone(), disk: disk.clone(), merged: Some(merged) });
+                if let Some(window) = weak.upgrade() { window.close(); }
+            });
+            actions.append(&merge);
+        }
         let close = gtk::Button::with_label("Kembali ke editor");
         let weak = window.downgrade();
         close.connect_clicked(move |_| { if let Some(window) = weak.upgrade() { window.close(); } });
@@ -1248,15 +1301,15 @@ impl App {
             self.notify_toast("Penyimpanan dibatalkan: versi awal berkas tidak tersedia. Salin perubahan sebelum memuat ulang.");
             return false;
         };
-        let disk = read_text_file(path);
-        if !disk.as_ref().is_ok_and(|current| current == baseline) {
-            self.show_save_conflict(path, text, disk.as_deref().ok());
-            self.notify_toast("Berkas berubah di luar Loom; penyimpanan dibatalkan.");
-            return false;
-        }
         self.mark_internal_write();
-        match write_atomic(path, text) {
-            Ok(()) => {
+        match loom_core::storage::write_if_unchanged(path, baseline, text) {
+            Ok(false) => {
+                let disk = read_text_file(path);
+                self.show_save_conflict(path, text, disk.as_deref().ok());
+                self.notify_toast("Berkas berubah di luar Loom; penyimpanan dibatalkan.");
+                false
+            }
+            Ok(true) => {
                 self.disk_baselines.insert(path.to_path_buf(), text.to_string());
                 true
             }
@@ -1265,6 +1318,19 @@ impl App {
                 false
             }
         }
+    }
+
+    fn conflict_local_text(&self, path: &Path) -> Option<String> {
+        if self.scrivenings_dirty.contains_key(path) {
+            return self.scrivenings.slot_by_path(path).map(|slot| slot.editor.current_text());
+        }
+        if self.split_dirty && self.split_file.as_deref() == Some(path) {
+            return Some(self.split_editor.current_text());
+        }
+        if self.is_dirty && self.active_file.as_deref() == Some(path) {
+            return Some(self.editor.current_text());
+        }
+        None
     }
 
     fn flush_all_pending_saves(&mut self, sender: &ComponentSender<Self>) -> bool {
@@ -4045,6 +4111,7 @@ impl SimpleComponent for App {
             watcher: None,
             disk_baselines: HashMap::new(),
             conflict_window: None,
+            conflict_sender: sender.input_sender().clone(),
             manuscript_items,
             worldbuilding_items,
             backlinks_items,
@@ -4611,6 +4678,45 @@ impl SimpleComponent for App {
                 if self.flush_all_pending_saves(&sender) {
                     self.main_window.destroy();
                 }
+            }
+
+            AppMsg::SaveConflictCopy { path, original_local, output } => {
+                if self.conflict_local_text(&path).as_deref() != Some(original_local.as_str()) {
+                    self.notify_toast("Editor berubah sejak dialog dibuka; buka dialog konflik kembali.");
+                    return;
+                }
+                match loom_core::storage::write_new_file(&output, &original_local) {
+                    Ok(()) => self.notify_toast(&format!("Salinan pemulihan disimpan: {}", output.display())),
+                    Err(err) => self.notify_toast(&format!("Gagal menyimpan salinan (berkas tidak boleh sudah ada): {err}")),
+                }
+            }
+
+            AppMsg::ResolveConflict { path, original_local, disk, merged } => {
+                if self.conflict_local_text(&path).as_deref() != Some(original_local.as_str())
+                    || !read_text_file(&path).is_ok_and(|text| text == disk) {
+                    self.notify_toast("Versi lokal atau disk berubah sejak dialog dibuka; coba simpan lagi.");
+                    return;
+                }
+                let text = merged.as_deref().unwrap_or(&disk);
+                let is_merged = merged.is_some() && text != disk;
+                if self.scrivenings_dirty.contains_key(&path) {
+                    if let Some(slot) = self.scrivenings.slot_by_path(&path) { slot.editor.sync_text_preserving_cursor(text); }
+                    if !is_merged { self.scrivenings_dirty.remove(&path); }
+                } else if self.split_dirty && self.split_file.as_deref() == Some(path.as_path()) {
+                    self.split_editor.sync_text_preserving_cursor(text);
+                    self.split_dirty = is_merged;
+                } else {
+                    self.editor.sync_text_preserving_cursor(text);
+                    self.is_dirty = is_merged;
+                }
+                self.disk_baselines.insert(path.clone(), disk.clone());
+                if let Some(vault) = &mut self.vault { vault.update_entry_from_content(&path, text); }
+                self.sync_binder_item_meta_for(&path);
+                if self.active_file.as_deref() == Some(path.as_path()) {
+                    self.apply_active_metadata_from_vault(&path, &sender);
+                }
+                self.rebuild_backlinks_and_tags();
+                self.notify_toast(if is_merged { "Teks gabungan ada di editor dan belum disimpan. Tekan Ctrl+S." } else { "Versi disk dimuat." });
             }
 
             AppMsg::SaveNow => {

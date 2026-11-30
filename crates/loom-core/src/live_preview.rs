@@ -164,22 +164,19 @@ pub fn compute_live_preview_spans(raw_markdown: &str) -> Vec<LivePreviewSpan> {
                 if let Some(s) = mapper.make_span(LivePreviewKind::Strong, abs_start, abs_end) {
                     spans.push(s);
                 }
-                if (slice.starts_with("**") && slice.ends_with("**"))
-                    || (slice.starts_with("__") && slice.ends_with("__"))
+                if ((slice.starts_with("**") && slice.ends_with("**"))
+                    || (slice.starts_with("__") && slice.ends_with("__")))
+                    && slice.len() > 4
                 {
-                    if slice.len() > 4 {
-                        if let Some(m1) = mapper.make_span(
-                            LivePreviewKind::SyntaxMarker,
-                            abs_start,
-                            abs_start + 2,
-                        ) {
-                            spans.push(m1);
-                        }
-                        if let Some(m2) =
-                            mapper.make_span(LivePreviewKind::SyntaxMarker, abs_end - 2, abs_end)
-                        {
-                            spans.push(m2);
-                        }
+                    if let Some(m1) =
+                        mapper.make_span(LivePreviewKind::SyntaxMarker, abs_start, abs_start + 2)
+                    {
+                        spans.push(m1);
+                    }
+                    if let Some(m2) =
+                        mapper.make_span(LivePreviewKind::SyntaxMarker, abs_end - 2, abs_end)
+                    {
+                        spans.push(m2);
                     }
                 }
             }
@@ -188,22 +185,19 @@ pub fn compute_live_preview_spans(raw_markdown: &str) -> Vec<LivePreviewSpan> {
                 if let Some(s) = mapper.make_span(LivePreviewKind::Emphasis, abs_start, abs_end) {
                     spans.push(s);
                 }
-                if (slice.starts_with('*') && slice.ends_with('*'))
-                    || (slice.starts_with('_') && slice.ends_with('_'))
+                if ((slice.starts_with('*') && slice.ends_with('*'))
+                    || (slice.starts_with('_') && slice.ends_with('_')))
+                    && slice.len() > 2
                 {
-                    if slice.len() > 2 {
-                        if let Some(m1) = mapper.make_span(
-                            LivePreviewKind::SyntaxMarker,
-                            abs_start,
-                            abs_start + 1,
-                        ) {
-                            spans.push(m1);
-                        }
-                        if let Some(m2) =
-                            mapper.make_span(LivePreviewKind::SyntaxMarker, abs_end - 1, abs_end)
-                        {
-                            spans.push(m2);
-                        }
+                    if let Some(m1) =
+                        mapper.make_span(LivePreviewKind::SyntaxMarker, abs_start, abs_start + 1)
+                    {
+                        spans.push(m1);
+                    }
+                    if let Some(m2) =
+                        mapper.make_span(LivePreviewKind::SyntaxMarker, abs_end - 1, abs_end)
+                    {
+                        spans.push(m2);
                     }
                 }
             }

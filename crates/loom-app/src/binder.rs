@@ -6,6 +6,8 @@ use relm4::gtk::gdk;
 use relm4::gtk::prelude::*;
 use relm4::{gtk, RelmWidgetExt};
 
+use crate::i18n::humanize_group_name;
+
 #[derive(Debug, Clone)]
 pub struct BinderItemInit {
     pub path: PathBuf,
@@ -48,6 +50,7 @@ pub struct BinderItem {
     pub path: PathBuf,
     pub title: String,
     pub group: String,
+    pub group_display: String,
     pub show_group_header: bool,
     pub is_manuscript: bool,
     pub words: usize,
@@ -66,7 +69,7 @@ impl FactoryComponent for BinderItem {
     view! {
         root = gtk::Box {
             set_orientation: gtk::Orientation::Vertical,
-            set_spacing: 2,
+            set_spacing: 1,
 
             // Clickable Chapter Header row for Manuscript (Scrivenings + Corkboard)
             gtk::Box {
@@ -79,16 +82,22 @@ impl FactoryComponent for BinderItem {
                     add_css_class: "flat",
                     add_css_class: "chapter-header-btn",
                     set_hexpand: true,
-                    set_tooltip_text: Some("Klik untuk membuka seluruh Bab dalam Continuous Mode (Scrivenings)"),
+                    set_tooltip_text: Some("Buka seluruh bab dalam mode baca-tulis utuh (Scrivenings)"),
                     connect_clicked => BinderItemMsg::ChapterHeaderClicked,
 
                     gtk::Box {
                         set_orientation: gtk::Orientation::Horizontal,
                         set_spacing: 6,
 
+                        gtk::Image {
+                            set_icon_name: Some("folder-documents-symbolic"),
+                            set_pixel_size: 13,
+                            set_opacity: 0.62,
+                        },
+
                         gtk::Label {
                             #[watch]
-                            set_label: &format!("📖 {}", self.group),
+                            set_label: &self.group_display,
                             set_hexpand: true,
                             set_halign: gtk::Align::Start,
                             set_ellipsize: gtk::pango::EllipsizeMode::End,
@@ -100,26 +109,29 @@ impl FactoryComponent for BinderItem {
                 gtk::Button {
                     set_icon_name: "view-grid-symbolic",
                     add_css_class: "flat",
-                    set_tooltip_text: Some("Buka Bab ini di Papan Kartu (Corkboard)"),
+                    add_css_class: "compact-icon-btn",
+                    set_valign: gtk::Align::Center,
+                    set_tooltip_text: Some("Buka bab ini di Corkboard"),
                     connect_clicked => BinderItemMsg::ChapterCorkboardClicked,
                 },
             },
 
-            // Non-clickable Category Header for Worldbuilding
+            // Clean Category Header for Worldbuilding
             gtk::Label {
                 #[watch]
                 set_visible: self.show_group_header && !self.is_manuscript,
                 #[watch]
-                set_label: &self.group,
+                set_label: &self.group_display,
                 set_halign: gtk::Align::Start,
                 set_ellipsize: gtk::pango::EllipsizeMode::End,
                 add_css_class: "group-heading",
+                add_css_class: "binder-category-label",
             },
 
-            // Entry Row + GTK4 Native Drag-and-Drop Reordering + Quick Up/Down Controls
+            // Entry Row + GTK4 Native Drag-and-Drop Reordering
             gtk::Box {
                 set_orientation: gtk::Orientation::Horizontal,
-                set_spacing: 2,
+                set_spacing: 1,
 
                 add_controller = gtk::DragSource {
                     set_actions: if self.is_manuscript {
@@ -183,9 +195,11 @@ impl FactoryComponent for BinderItem {
 
                         gtk::Label {
                             #[watch]
+                            set_visible: !self.is_active || !self.is_manuscript,
+                            #[watch]
                             set_label: &format!("{}", self.words),
                             add_css_class: "word-pill",
-                            set_tooltip_text: Some("Jumlah kata dalam berkas ini"),
+                            set_tooltip_text: Some("Jumlah kata"),
                         },
                     },
                 },
@@ -195,7 +209,9 @@ impl FactoryComponent for BinderItem {
                     set_visible: self.is_active && self.is_manuscript,
                     set_icon_name: "go-up-symbolic",
                     add_css_class: "flat",
-                    set_tooltip_text: Some("Geser urutan adegan ke atas"),
+                    add_css_class: "compact-icon-btn",
+                    set_valign: gtk::Align::Center,
+                    set_tooltip_text: Some("Geser adegan ke atas"),
                     connect_clicked => BinderItemMsg::MoveUpClicked,
                 },
 
@@ -204,7 +220,9 @@ impl FactoryComponent for BinderItem {
                     set_visible: self.is_active && self.is_manuscript,
                     set_icon_name: "go-down-symbolic",
                     add_css_class: "flat",
-                    set_tooltip_text: Some("Geser urutan adegan ke bawah"),
+                    add_css_class: "compact-icon-btn",
+                    set_valign: gtk::Align::Center,
+                    set_tooltip_text: Some("Geser adegan ke bawah"),
                     connect_clicked => BinderItemMsg::MoveDownClicked,
                 },
             },
@@ -212,10 +230,12 @@ impl FactoryComponent for BinderItem {
     }
 
     fn init_model(init: Self::Init, _index: &DynamicIndex, _sender: FactorySender<Self>) -> Self {
+        let group_display = humanize_group_name(&init.group);
         Self {
             path: init.path,
             title: init.title,
             group: init.group,
+            group_display,
             show_group_header: init.show_group_header,
             is_manuscript: init.is_manuscript,
             words: init.words,

@@ -1,93 +1,145 @@
-/* Loom — Native GNOME HIG + Literary Typography Stylesheet (GTK4 CSS) */
+/* Loom — Calm GNOME Libadwaita HIG + Literary Writing Studio Stylesheet (GTK4 CSS) */
+
+/* 1. Clean Surface Hierarchy & Subtle Hairlines (no double Paned borders) */
+paned > separator {
+    background-color: alpha(@borders, 0.42);
+    min-width: 1px;
+    min-height: 1px;
+}
 
 .binder-sidebar {
     background-color: @sidebar_bg_color;
-    border-right: 1px solid @borders;
 }
 
 .inspector-sidebar {
     background-color: @sidebar_bg_color;
-    border-left: 1px solid @borders;
+}
+
+.center-canvas {
+    background-color: @view_bg_color;
 }
 
 .split-view-pane {
-    border-left: 1px solid @borders;
-    background-color: @window_bg_color;
+    background-color: @view_bg_color;
 }
 
 .split-view-header {
-    padding: 6px 12px;
-    border-bottom: 1px solid @borders;
-    background-color: alpha(@headerbar_bg_color, 0.75);
+    padding: 6px 14px;
+    border-bottom: 1px solid alpha(@borders, 0.42);
+    background-color: alpha(@sidebar_bg_color, 0.55);
 }
 
-.frontmatter-props-bar {
-    background-color: alpha(@card_bg_color, 0.72);
-    border-radius: 10px;
-    padding: 8px 12px;
-    border: 1px solid alpha(@borders, 0.6);
+/* 2. HeaderBar & Unified Studio Popover */
+.toolbar-toggle-active {
+    background-color: alpha(@currentColor, 0.10);
 }
 
-.frontmatter-prop-row {
-    padding: 2px 0;
+.studio-popover {
+    padding: 6px;
 }
 
-.frontmatter-prop-key {
-    font-size: 12px;
-    font-weight: 600;
-    opacity: 0.78;
-}
-
-.section-heading {
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.6px;
-    opacity: 0.72;
-}
-
-.group-heading {
-    font-size: 11px;
-    font-weight: 600;
-    opacity: 0.72;
-    margin-top: 4px;
-    margin-bottom: 2px;
-    padding-left: 4px;
-}
-
-.chapter-header-btn {
-    border-radius: 6px;
-    padding: 3px 6px;
-    margin-top: 4px;
-}
-
-.binder-row-btn {
-    border-radius: 6px;
-    padding: 5px 8px;
-}
-
-.binder-row-active {
+.studio-segment-active {
     background-color: alpha(@accent_bg_color, 0.18);
     color: @accent_color;
     font-weight: 600;
 }
 
+.studio-mode-row {
+    border-radius: 8px;
+    padding: 6px 10px;
+}
+
+.studio-badge-on {
+    font-size: 11px;
+    font-weight: 600;
+    color: @accent_color;
+    background-color: alpha(@accent_bg_color, 0.14);
+    border-radius: 99px;
+    padding: 1px 8px;
+}
+
+.studio-badge-off {
+    font-size: 11px;
+    opacity: 0.48;
+    padding: 1px 6px;
+}
+
+/* 3. Left Sidebar — "The Binder" */
+.binder-project-header {
+    padding: 10px 12px 6px 14px;
+}
+
+.binder-project-title {
+    font-size: 13px;
+    font-weight: 700;
+    opacity: 0.88;
+}
+
+.section-heading {
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.7px;
+    opacity: 0.54;
+}
+
+.group-heading {
+    font-size: 11.5px;
+    font-weight: 600;
+    opacity: 0.68;
+}
+
+.chapter-header-btn {
+    border-radius: 7px;
+    padding: 4px 8px;
+    margin-top: 6px;
+}
+
+.binder-category-label {
+    margin-top: 8px;
+    margin-bottom: 2px;
+    padding-left: 8px;
+}
+
+.binder-row-btn {
+    border-radius: 7px;
+    padding: 5px 9px;
+    font-size: 13px;
+}
+
+.binder-row-active {
+    background-color: alpha(@currentColor, 0.09);
+    font-weight: 600;
+}
+
+.compact-icon-btn {
+    min-width: 24px;
+    min-height: 24px;
+    padding: 2px;
+    border-radius: 6px;
+    opacity: 0.62;
+}
+
+.compact-icon-btn:hover {
+    opacity: 1.0;
+}
+
 .word-pill {
     font-size: 11px;
-    opacity: 0.65;
+    opacity: 0.50;
     font-feature-settings: "tnum";
 }
 
-/* Scene editorial status dots */
+/* Editorial status indicators */
 .status-dot {
-    font-size: 10px;
+    font-size: 8.5px;
 }
 
 .status-todo {
-    color: #9a9996;
+    color: alpha(@currentColor, 0.36);
 }
 
 .status-draft {
-    color: #e5a50a;
+    color: #d4940a;
 }
 
 .status-revised {
@@ -95,44 +147,117 @@
 }
 
 .status-final {
-    color: #2ec27e;
+    color: #26a269;
 }
 
-/* Corkboard index-card board */
-.corkboard-toolbar {
-    background-color: alpha(@card_bg_color, 0.80);
+/* 4. Whisper-Quiet Frontmatter Properties Strip */
+.frontmatter-props-bar {
+    padding: 6px 0 2px 0;
+}
+
+.frontmatter-props-expanded {
+    background-color: alpha(@sidebar_bg_color, 0.48);
     border-radius: 10px;
-    padding: 8px 14px;
-    border: 1px solid alpha(@borders, 0.65);
+    padding: 8px 12px 10px 12px;
+    border: 1px solid alpha(@borders, 0.42);
+}
+
+.frontmatter-summary-btn {
+    font-size: 12px;
+    opacity: 0.56;
+    border-radius: 6px;
+    padding: 2px 8px;
+}
+
+.frontmatter-summary-btn:hover {
+    opacity: 0.92;
+}
+
+.frontmatter-prop-row {
+    padding: 2px 4px;
+    border-bottom: 1px solid alpha(@borders, 0.25);
+}
+
+.frontmatter-prop-key {
+    font-size: 12px;
+    font-weight: 600;
+    opacity: 0.65;
+}
+
+.frontmatter-prop-entry {
+    min-height: 26px;
+    font-size: 12.5px;
+    background: transparent;
+    border: none;
+    box-shadow: none;
+}
+
+/* 5. Literary Center Editor & Continuous Mode (Scrivenings) */
+.loom-editor-view,
+textview.loom-editor-view text {
+    background-color: @view_bg_color;
+}
+
+.loom-editor-view {
+    font-size: 15pt;
+}
+
+.scrivenings-banner {
+    padding: 18px 0 8px 0;
+    border-bottom: 1px solid alpha(@borders, 0.38);
+}
+
+.scrivenings-chapter-title {
+    font-size: 15px;
+    font-weight: 700;
+    opacity: 0.88;
+}
+
+.scrivenings-divider {
+    padding: 12px 4px 2px 4px;
+}
+
+.scrivenings-scene-title {
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: 0.5px;
+    opacity: 0.58;
+}
+
+/* 6. Tactile Corkboard Index Cards */
+.corkboard-toolbar {
+    padding: 12px 28px 6px 28px;
+    border-bottom: 1px solid alpha(@borders, 0.36);
 }
 
 .corkboard-card {
     background-color: @card_bg_color;
-    border-radius: 12px;
-    padding: 12px 14px;
-    border: 1px solid alpha(@borders, 0.75);
-    border-top: 4px solid alpha(@borders, 0.85);
-    box-shadow: 0 2px 6px alpha(#000000, 0.06);
+    border-radius: 14px;
+    padding: 14px 16px;
+    border: 1px solid alpha(@borders, 0.52);
+    border-top: 3px solid alpha(@borders, 0.65);
+    box-shadow: 0 2px 8px alpha(#000000, 0.04);
 }
 
 .corkboard-card-active {
-    border-color: @accent_color;
+    border-color: alpha(@accent_color, 0.72);
+    box-shadow: 0 3px 12px alpha(@accent_bg_color, 0.14);
 }
 
 .corkboard-status-todo {
-    border-top: 4px solid #9a9996;
+    border-top: 3px solid alpha(@currentColor, 0.28);
 }
 
 .corkboard-status-draft {
-    border-top: 4px solid #e5a50a;
+    border-top: 3px solid #d4940a;
 }
 
 .corkboard-status-revised {
-    border-top: 4px solid #3584e4;
+    border-top: 3px solid #3584e4;
 }
 
 .corkboard-status-final {
-    border-top: 4px solid #2ec27e;
+    border-top: 3px solid #26a269;
 }
 
 .corkboard-card-title {
@@ -142,115 +267,142 @@
 
 .corkboard-synopsis,
 textview.corkboard-synopsis text {
-    border-radius: 6px;
-    padding: 6px;
+    border-radius: 8px;
+    padding: 6px 8px;
     font-size: 12.5px;
-    background-color: alpha(@view_bg_color, 0.65);
+    background-color: alpha(@view_bg_color, 0.55);
 }
 
 .corkboard-drop-active {
     border: 2px dashed @accent_color;
-    background-color: alpha(@accent_bg_color, 0.14);
-}
-
-/* Center literary editor & Continuous Mode (Scrivenings) */
-.loom-editor-view {
-    font-size: 15pt;
-}
-
-.scrivenings-banner {
     background-color: alpha(@accent_bg_color, 0.10);
-    border-radius: 10px;
-    padding: 10px 14px;
-    border: 1px solid alpha(@borders, 0.65);
 }
 
-.scrivenings-divider {
-    padding: 4px 8px;
-    border-radius: 6px;
-    background-color: alpha(@card_bg_color, 0.55);
+/* 7. Right Sidebar — Clean 3-Tab Inspector */
+.inspector-header {
+    padding: 10px 12px 8px 12px;
 }
 
-.scrivenings-scene-title {
-    font-size: 12px;
-    font-weight: 700;
-    opacity: 0.80;
-}
-
-.loom-statusbar {
-    border-top: 1px solid @borders;
-    background-color: @headerbar_bg_color;
-    padding: 4px 12px;
-    font-size: 12px;
-}
-
-.statusbar-metric {
-    font-feature-settings: "tnum";
-    opacity: 0.85;
+.inspector-section {
+    padding: 2px 2px;
 }
 
 .inspector-card {
-    background-color: @card_bg_color;
-    border-radius: 10px;
+    background-color: alpha(@card_bg_color, 0.72);
+    border-radius: 11px;
     padding: 10px 12px;
-    border: 1px solid alpha(@borders, 0.6);
+    border: 1px solid alpha(@borders, 0.42);
+}
+
+.inspector-editor-box,
+textview.inspector-editor-box text {
+    border-radius: 8px;
+    padding: 6px 8px;
+    background-color: @view_bg_color;
+    font-size: 12.5px;
 }
 
 .inspector-editor-box {
-    border-radius: 6px;
-    padding: 6px;
-    border: 1px solid alpha(@borders, 0.75);
-    background-color: @view_bg_color;
-    font-size: 13px;
+    border: 1px solid alpha(@borders, 0.50);
 }
 
-.snapshot-row {
-    padding: 4px 2px;
-    border-bottom: 1px solid alpha(@borders, 0.35);
-}
-
-.inspector-stat-value {
-    font-size: 18px;
-    font-weight: 700;
+.inspector-stat-inline {
+    font-size: 11.5px;
+    opacity: 0.62;
     font-feature-settings: "tnum";
 }
 
 .inspector-stat-label {
-    font-size: 11px;
+    font-size: 11.5px;
+    opacity: 0.62;
+}
+
+.tag-chip {
+    font-size: 11.5px;
+    color: @accent_color;
+    background-color: alpha(@accent_bg_color, 0.12);
+    border-radius: 99px;
+    padding: 3px 10px;
+}
+
+.snapshot-row {
+    padding: 6px 4px;
+    border-bottom: 1px solid alpha(@borders, 0.28);
+}
+
+.backlink-quote {
+    border-left: 2px solid alpha(@accent_color, 0.45);
+    padding-left: 8px;
+    font-size: 11.5px;
     opacity: 0.68;
 }
 
-/* Sepia / Warm Paper reading & writing mode */
+.subtle-trash-btn {
+    opacity: 0.62;
+    font-size: 12px;
+}
+
+.subtle-trash-btn:hover {
+    opacity: 1.0;
+    color: @error_color;
+}
+
+/* 8. Whisper-Quiet Literary Status Bar */
+.loom-statusbar {
+    border-top: 1px solid alpha(@borders, 0.32);
+    background-color: @view_bg_color;
+    padding: 4px 18px;
+    font-size: 11.5px;
+}
+
+.statusbar-metric {
+    font-feature-settings: "tnum";
+    opacity: 0.56;
+}
+
+.statusbar-pill {
+    font-size: 10.5px;
+    font-weight: 600;
+    opacity: 0.72;
+    background-color: alpha(@currentColor, 0.07);
+    border-radius: 99px;
+    padding: 1px 8px;
+}
+
+/* 9. Sepia / Warm Literary Paper Theme */
 window.theme-sepia,
+window.theme-sepia .center-canvas,
 window.theme-sepia .loom-statusbar,
-window.theme-sepia .split-view-pane {
-    background-color: #f4ecd8;
-    color: #3b3228;
+window.theme-sepia .split-view-pane,
+window.theme-sepia .loom-editor-view,
+window.theme-sepia textview.loom-editor-view text {
+    background-color: #faf4e6;
+    color: #332b22;
+}
+
+window.theme-sepia headerbar {
+    background-color: #f1e8d4;
+    color: #332b22;
 }
 
 window.theme-sepia .binder-sidebar,
 window.theme-sepia .inspector-sidebar,
 window.theme-sepia .split-view-header {
-    background-color: #ebe1c8;
+    background-color: #f1e8d4;
     color: #3b3228;
 }
 
-window.theme-sepia .loom-editor-view,
-window.theme-sepia textview.loom-editor-view text,
 window.theme-sepia .inspector-editor-box,
 window.theme-sepia textview.inspector-editor-box text,
 window.theme-sepia .corkboard-synopsis,
 window.theme-sepia textview.corkboard-synopsis text {
-    background-color: #fbf6e9;
+    background-color: #fdf9ef;
     color: #2f261d;
 }
 
 window.theme-sepia .inspector-card,
-window.theme-sepia .frontmatter-props-bar,
-window.theme-sepia .scrivenings-banner,
-window.theme-sepia .scrivenings-divider,
-window.theme-sepia .corkboard-toolbar,
+window.theme-sepia .frontmatter-props-expanded,
 window.theme-sepia .corkboard-card {
-    background-color: #f8f1df;
+    background-color: #f6eedc;
     color: #3b3228;
 }

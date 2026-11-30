@@ -6,7 +6,7 @@ use relm4::gtk::gio;
 use relm4::ComponentSender;
 
 use crate::app::{App, AppMsg};
-use crate::i18n::UiLocale;
+use crate::i18n::{format_count, UiLocale};
 
 /// Opens the modal Manuscript Compiler & Book Export dialog (`Ctrl+Shift+E`).
 pub fn show_compiler_dialog(
@@ -22,16 +22,13 @@ pub fn show_compiler_dialog(
     let win = adw::Window::builder()
         .transient_for(parent)
         .modal(true)
-        .default_width(530)
-        .title(locale.tr(
-            "The Compiler — Penerbitan & Ekspor Naskah",
-            "The Compiler — Manuscript Publishing & Export",
-        ))
+        .default_width(520)
+        .title(locale.tr("Ekspor Naskah", "Export Manuscript"))
         .build();
 
-    let outer = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    let toolbar = adw::ToolbarView::new();
     let header = adw::HeaderBar::new();
-    outer.append(&header);
+    toolbar.add_top_bar(&header);
 
     let scroller = gtk::ScrolledWindow::new();
     scroller.set_hscrollbar_policy(gtk::PolicyType::Never);
@@ -39,30 +36,34 @@ pub fn show_compiler_dialog(
     scroller.set_max_content_height(560);
 
     let form = gtk::Box::new(gtk::Orientation::Vertical, 12);
-    form.set_margin_top(14);
-    form.set_margin_bottom(18);
+    form.set_margin_top(8);
+    form.set_margin_bottom(20);
     form.set_margin_start(20);
     form.set_margin_end(20);
 
-    // Summary banner
+    // Clean summary card (no emojis)
     let banner = gtk::Box::new(gtk::Orientation::Vertical, 4);
-    banner.add_css_class("scrivenings-banner");
+    banner.add_css_class("inspector-card");
     let banner_title = gtk::Label::new(Some(&match locale {
         UiLocale::Id => format!(
-            "📚  Siap Mengompilasi {} Bab • {} Adegan • {} Kata",
-            chapter_count, scene_count, word_count
+            "{} Bab  ·  {} Adegan  ·  {} Kata",
+            chapter_count,
+            scene_count,
+            format_count(word_count, locale)
         ),
         UiLocale::En => format!(
-            "📚  Ready to Compile {} Chapters • {} Scenes • {} Words",
-            chapter_count, scene_count, word_count
+            "{} Chapters  ·  {} Scenes  ·  {} Words",
+            chapter_count,
+            scene_count,
+            format_count(word_count, locale)
         ),
     }));
     banner_title.set_halign(gtk::Align::Start);
-    banner_title.add_css_class("heading");
+    banner_title.add_css_class("binder-project-title");
 
     let banner_sub = gtk::Label::new(Some(locale.tr(
-        "Seluruh [[WikiLinks]] otomatis dibersihkan ke teks biasa/alias dan catatan revisi pribadi dikecualikan.",
-        "All [[WikiLinks]] are automatically resolved to plain prose/aliases and private author notes are excluded.",
+        "Seluruh [[WikiLinks]] otomatis dibersihkan ke teks prosa dan catatan penulis pribadi dikecualikan.",
+        "All [[WikiLinks]] are resolved to clean prose and private author notes are excluded.",
     )));
     banner_sub.set_halign(gtk::Align::Start);
     banner_sub.set_wrap(true);
@@ -315,8 +316,8 @@ pub fn show_compiler_dialog(
     form.append(&actions);
 
     scroller.set_child(Some(&form));
-    outer.append(&scroller);
-    win.set_content(Some(&outer));
+    toolbar.set_content(Some(&scroller));
+    win.set_content(Some(&toolbar));
     win.present();
 }
 

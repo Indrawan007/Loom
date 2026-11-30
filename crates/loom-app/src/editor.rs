@@ -14,8 +14,10 @@ use relm4::gtk::pango;
 use relm4::gtk::prelude::*;
 use sourceview5::prelude::*;
 
-const NORMAL_TOP_MARGIN: i32 = 28;
-const NORMAL_BOTTOM_MARGIN: i32 = 56;
+use crate::i18n::humanize_group_name;
+
+const NORMAL_TOP_MARGIN: i32 = 24;
+const NORMAL_BOTTOM_MARGIN: i32 = 64;
 const TYPEWRITER_VERTICAL_MARGIN: i32 = 260;
 
 #[derive(Debug, Clone)]
@@ -105,17 +107,21 @@ impl LivePreviewTags {
         let h1 = gtk::TextTag::builder()
             .name("loom-lp-h1")
             .weight(700)
-            .scale(1.45)
+            .scale(1.36)
+            .pixels_above_lines(8)
+            .pixels_below_lines(14)
             .build();
         let h2 = gtk::TextTag::builder()
             .name("loom-lp-h2")
             .weight(700)
-            .scale(1.25)
+            .scale(1.20)
+            .pixels_above_lines(6)
+            .pixels_below_lines(10)
             .build();
         let h3 = gtk::TextTag::builder()
             .name("loom-lp-h3")
-            .weight(700)
-            .scale(1.12)
+            .weight(600)
+            .scale(1.08)
             .build();
         let bold = gtk::TextTag::builder()
             .name("loom-lp-bold")
@@ -141,13 +147,13 @@ impl LivePreviewTags {
         let (wl_rgba, tag_rgba) = link_and_tag_colors(is_dark);
         let wikilink = gtk::TextTag::builder()
             .name("loom-lp-wikilink")
-            .weight(600)
+            .weight(500)
             .underline(pango::Underline::Single)
             .foreground_rgba(&wl_rgba)
             .build();
         let hashtag = gtk::TextTag::builder()
             .name("loom-lp-hashtag")
-            .weight(600)
+            .weight(500)
             .foreground_rgba(&tag_rgba)
             .build();
 
@@ -242,13 +248,13 @@ impl LivePreviewTags {
 fn link_and_tag_colors(is_dark: bool) -> (gdk::RGBA, gdk::RGBA) {
     if is_dark {
         (
-            gdk::RGBA::new(0.47, 0.73, 0.98, 1.0),
-            gdk::RGBA::new(0.56, 0.84, 0.72, 1.0),
+            gdk::RGBA::new(0.56, 0.76, 0.94, 0.95),
+            gdk::RGBA::new(0.58, 0.80, 0.70, 0.90),
         )
     } else {
         (
-            gdk::RGBA::new(0.11, 0.41, 0.78, 1.0),
-            gdk::RGBA::new(0.14, 0.52, 0.42, 1.0),
+            gdk::RGBA::new(0.18, 0.42, 0.68, 0.92),
+            gdk::RGBA::new(0.20, 0.48, 0.40, 0.88),
         )
     }
 }
@@ -1029,16 +1035,24 @@ fn rebuild_autocomplete_rows(
             btn.add_css_class("binder-row-active");
         }
 
-        let row = gtk::Box::new(gtk::Orientation::Vertical, 1);
+        let row = gtk::Box::new(gtk::Orientation::Vertical, 2);
         let top = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        let icon = if cand.is_worldbuilding { "🌍" } else { "📄" };
-        let title_lbl = gtk::Label::new(Some(&format!("{icon} {}", cand.title)));
+        let icon_name = if cand.is_worldbuilding {
+            "user-bookmarks-symbolic"
+        } else {
+            "document-text-symbolic"
+        };
+        let icon_img = gtk::Image::from_icon_name(icon_name);
+        icon_img.set_pixel_size(13);
+        icon_img.set_opacity(0.62);
+        let title_lbl = gtk::Label::new(Some(&cand.title));
         title_lbl.set_hexpand(true);
         title_lbl.set_halign(gtk::Align::Start);
         title_lbl.set_ellipsize(pango::EllipsizeMode::End);
 
-        let grp_lbl = gtk::Label::new(Some(&cand.group));
+        let grp_lbl = gtk::Label::new(Some(&humanize_group_name(&cand.group)));
         grp_lbl.add_css_class("word-pill");
+        top.append(&icon_img);
         top.append(&title_lbl);
         top.append(&grp_lbl);
         row.append(&top);

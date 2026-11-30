@@ -39,6 +39,21 @@ jobs:
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2
 
+      - name: Run Clippy lints across workspace
+        run: |
+          set +e
+          cargo clippy --workspace --all-targets --color=never -- -D warnings > /tmp/loom-clippy.log 2>&1
+          status=$?
+          cat /tmp/loom-clippy.log
+          if [ $status -ne 0 ]; then
+            python3 -c '
+          data = open("/tmp/loom-clippy.log", errors="replace").read()[-3500:]
+          esc = data.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+          print(f"::error title=clippy lint failure::{esc}")
+          '
+            exit $status
+          fi
+
       - name: Run workspace unit & GTK4 integration tests (under Xvfb)
         run: |
           set +e
@@ -74,7 +89,7 @@ jobs:
           timeout 4 xvfb-run -a env GSK_RENDERER=cairo ./target/debug/loom examples/sample-vault > /tmp/loom-smoke.log 2>&1
           smoke_rc=$?
           cat /tmp/loom-smoke.log
-          if [ $smoke_rc -ne 124 ] || grep -Eq "Gtk-ERROR|byte index off the end of the line" /tmp/loom-smoke.log; then
+          if [ $smoke_rc -ne 124 ] || grep -Eq "Gtk-ERROR|Gtk-CRITICAL|GtkCssProvider|byte index off the end of the line" /tmp/loom-smoke.log; then
             python3 -c '
           data = open("/tmp/loom-smoke.log", errors="replace").read()[-3500:]
           esc = data.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")

@@ -1,19 +1,26 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use loom_core::VaultSection;
 use relm4::gtk;
 use relm4::gtk::prelude::*;
 use relm4::ComponentSender;
 
 use crate::app::{App, AppMsg};
 
-/// Renders custom YAML Frontmatter metadata (e.g. `peran`, `usia`, `wilayah`)
-/// as a clean, collapsible interactive properties table at the top of the editor.
+/// Renders custom YAML Frontmatter metadata (e.g. `peran`, `usia`, `lokasi`, `waktu`)
+/// as a whisper-quiet, collapsible inline metadata strip above the literary canvas.
+///
+/// Collapsed by default on Manuscript scenes so prose opens onto an clean sheet of paper,
+/// and expanded automatically on Worldbuilding reference sheets when properties exist.
 pub struct FrontmatterPropertiesBar {
     pub container: gtk::Box,
+    inner_card: gtk::Box,
     rows_box: gtk::Box,
     toggle_btn: gtk::Button,
     expanded: Rc<Cell<bool>>,
+    user_overrode_section: Option<VaultSection>,
+    summary_cache: Rc<RefCell<(usize, String)>>,
     last_signature: String,
 }
 
@@ -25,16 +32,18 @@ impl std::fmt::Debug for FrontmatterPropertiesBar {
 
 impl FrontmatterPropertiesBar {
     pub fn new(sender: &ComponentSender<App>) -> Self {
-        let container = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        let container = gtk::Box::new(gtk::Orientation::Vertical, 0);
         container.add_css_class("frontmatter-props-bar");
-        container.set_margin_top(12);
-        container.set_margin_bottom(4);
-        container.set_margin_start(38);
-        container.set_margin_end(38);
+        container.set_margin_top(6);
+        container.set_margin_start(52);
+        container.set_margin_end(52);
 
-        let header = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        let toggle_btn = gtk::Button::with_label("▾ Properti Dokumen (0)");
+        let inner_card = gtk::Box::new(gtk::Orientation::Vertical, 6);
+
+        let header = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        let toggle_btn = gtk::Button::with_label("▸ Properti");
         toggle_btn.add_css_class("flat");
+        toggle_btn.add_css_class("frontmatter-summary-btn");
         toggle_btn.set_halign(gtk::Align::Start);
 
         let spacer = gtk::Label::new(None);
@@ -42,59 +51,110 @@ impl FrontmatterPropertiesBar {
 
         let add_popover = build_add_property_popover(sender);
         let add_btn = gtk::MenuButton::builder()
-            .label("+ Properti")
+            .icon_name("list-add-symbolic")
             .popover(&add_popover)
             .build();
         add_btn.add_css_class("flat");
-        add_btn.set_tooltip_text(Some("Tambah atribut YAML Frontmatter baru (mis. usia, peran, lokasi)"));
+        add_btn.add_css_class("compact-icon-btn");
+        add_btn.set_valign(gtk::Align::Center);
+        add_btn.set_tooltip_text(Some(
+            "Tambah atribut YAML Frontmatter (mis. peran, usia, lokasi)",
+        ));
 
         header.append(&toggle_btn);
         header.append(&spacer);
         header.append(&add_btn);
 
-        let rows_box = gtk::Box::new(gtk::Orientation::Vertical, 4);
-        let expanded = Rc::new(Cell::new(true));
+        let rows_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        rows_box.set_visible(false);
+
+        let expanded = Rc::new(Cell::new(false));
+        let summary_cache: Rc<RefCell<(usize, String)>> =
+            Rc::new(RefCell::new((0, String::new())));
 
         {
             let expanded_cl = expanded.clone();
             let rows_cl = rows_box.clone();
+            let card_cl = inner_card.clone();
+            let summary_cl = summary_cache.clone();
             toggle_btn.connect_clicked(move |btn| {
+                let (count, ref preview) = *summary_cl.borrow();
+                if count == 0 {
+                    return;
+                }
                 let next = !expanded_cl.get();
                 expanded_cl.set(next);
                 rows_cl.set_visible(next);
-                let current_lbl = btn.label().unwrap_or_default();
-                let stripped = current_lbl
-                    .trim_start_matches('▾')
-                    .trim_start_matches('▸')
-                    .trim();
-                let arrow = if next { "▾" } else { "▸" };
-                btn.set_label(&format!("{arrow} {stripped}"));
+                if next {
+                    card_cl.add_css_class("frontmatter-props-expanded");
+                } else {
+                    card_cl.remove_css_class("frontmatter-props-expanded");
+                }
+                btn.set_label(&format_toggle_label(next, count, preview));
             });
         }
 
-        container.append(&header);
-        container.append(&rows_box);
+        inner_card.append(&header);
+        inner_card.append(&rows_box);
+        container.append(&inner_card);
 
         Self {
             container,
+            inner_card,
             rows_box,
             toggle_btn,
             expanded,
+            user_overrode_section: None,
+            summary_cache,
             last_signature: String::new(),
         }
     }
 
-    pub fn sync_properties(&mut self, pairs: &[(String, String)], sender: &ComponentSender<App>) {
+    pub fn set_horizontal_margin(&self, margin_px: i32) {
+        self.container.set_margin_start(margin_px);
+        self.container.set_margin_end(margin_px);
+    }
+
+    pub fn sync_properties(
+        &mut self,
+        pairs: &[(String, String)],
+        section: Option<VaultSection>,
+        sender: &ComponentSender<App>,
+    ) {
+        // Default to calm collapsed mode for Manuscript prose; expand for Worldbuilding sheets!
+        if self.user_overrode_section != section {
+            self.user_overrode_section = section;
+            let default_open = section == Some(VaultSection::Worldbuilding) && !pairs.is_empty();
+            self.expanded.set(default_open);
+        }
+
+        let preview = pairs
+            .iter()
+            .take(3)
+            .map(|(_, v)| v.as_str())
+            .filter(|v| !v.is_empty())
+            .collect::<Vec<_>>()
+            .join("  ·  ");
+
+        *self.summary_cache.borrow_mut() = (pairs.len(), preview.clone());
+
+        let is_open = self.expanded.get() && !pairs.is_empty();
+        self.rows_box.set_visible(is_open);
+        self.toggle_btn.set_visible(!pairs.is_empty());
+        if is_open {
+            self.inner_card.add_css_class("frontmatter-props-expanded");
+        } else {
+            self.inner_card
+                .remove_css_class("frontmatter-props-expanded");
+        }
+        self.toggle_btn
+            .set_label(&format_toggle_label(is_open, pairs.len(), &preview));
+
         let sig = pairs
             .iter()
             .map(|(k, v)| format!("{k}={v}"))
             .collect::<Vec<_>>()
             .join("\x1f");
-
-        let arrow = if self.expanded.get() { "▾" } else { "▸" };
-        self.toggle_btn
-            .set_label(&format!("{arrow} Properti Dokumen ({})", pairs.len()));
-        self.rows_box.set_visible(self.expanded.get() && !pairs.is_empty());
 
         if sig == self.last_signature {
             return;
@@ -110,7 +170,7 @@ impl FrontmatterPropertiesBar {
             row.add_css_class("frontmatter-prop-row");
 
             let key_lbl = gtk::Label::new(Some(key));
-            key_lbl.set_width_chars(16);
+            key_lbl.set_width_chars(14);
             key_lbl.set_xalign(0.0);
             key_lbl.set_ellipsize(gtk::pango::EllipsizeMode::End);
             key_lbl.add_css_class("frontmatter-prop-key");
@@ -118,6 +178,8 @@ impl FrontmatterPropertiesBar {
             let val_entry = gtk::Entry::new();
             val_entry.set_text(value);
             val_entry.set_hexpand(true);
+            val_entry.set_has_frame(false);
+            val_entry.add_css_class("frontmatter-prop-entry");
 
             {
                 let tx = sender.input_sender().clone();
@@ -152,6 +214,8 @@ impl FrontmatterPropertiesBar {
 
             let del_btn = gtk::Button::from_icon_name("window-close-symbolic");
             del_btn.add_css_class("flat");
+            del_btn.add_css_class("compact-icon-btn");
+            del_btn.set_valign(gtk::Align::Center);
             del_btn.set_tooltip_text(Some("Hapus properti ini"));
             {
                 let tx = sender.input_sender().clone();
@@ -169,6 +233,21 @@ impl FrontmatterPropertiesBar {
     }
 }
 
+fn format_toggle_label(expanded: bool, count: usize, preview: &str) -> String {
+    if count == 0 {
+        return String::new();
+    }
+    if expanded {
+        format!("▾ {count} properti")
+    } else if preview.is_empty() {
+        format!("▸ {count} properti")
+    } else {
+        let short: String = preview.chars().take(68).collect();
+        let suffix = if preview.chars().count() > 68 { "…" } else { "" };
+        format!("▸ {count} properti  ·  {short}{suffix}")
+    }
+}
+
 fn build_add_property_popover(sender: &ComponentSender<App>) -> gtk::Popover {
     let popover = gtk::Popover::new();
     let vbox = gtk::Box::new(gtk::Orientation::Vertical, 8);
@@ -176,15 +255,15 @@ fn build_add_property_popover(sender: &ComponentSender<App>) -> gtk::Popover {
     vbox.set_margin_bottom(10);
     vbox.set_margin_start(10);
     vbox.set_margin_end(10);
-    vbox.set_width_request(230);
+    vbox.set_width_request(240);
 
     let key_entry = gtk::Entry::new();
-    key_entry.set_placeholder_text(Some("Nama properti (mis. peran / usia)"));
+    key_entry.set_placeholder_text(Some("Atribut (mis. peran / lokasi)"));
 
     let val_entry = gtk::Entry::new();
-    val_entry.set_placeholder_text(Some("Nilai properti (mis. Antagonis)"));
+    val_entry.set_placeholder_text(Some("Nilai (mis. Dermaga Tujuh)"));
 
-    let add_btn = gtk::Button::with_label("Simpan Properti");
+    let add_btn = gtk::Button::with_label("Tambah Properti");
     add_btn.add_css_class("suggested-action");
 
     {

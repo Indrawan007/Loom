@@ -20,7 +20,7 @@ use crate::compiler_dialog::show_compiler_dialog;
 use crate::corkboard::CorkboardView;
 use crate::editor::{EditorPrefs, MarkdownEditor, WikiLinkNavAction};
 use crate::frontmatter_bar::FrontmatterPropertiesBar;
-use crate::i18n::UiLocale;
+use crate::i18n::{format_count, humanize_group_name, UiLocale};
 use crate::inspector_lists::{
     BacklinkRowInit, BacklinkRowItem, BacklinkRowOutput, SnapshotRowInit, SnapshotRowItem,
     SnapshotRowOutput, TrashRowInit, TrashRowItem, TrashRowOutput,
@@ -43,6 +43,14 @@ pub enum CenterState {
     Editor,
     Scrivenings,
     Corkboard,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum InspectorTab {
+    #[default]
+    Notes,
+    Links,
+    Goals,
 }
 
 #[derive(Debug, Clone)]
@@ -138,6 +146,10 @@ pub enum AppMsg {
     SyncEditorColorScheme,
     /// Toggles the interactive Corkboard index-card view (`Ctrl+Shift+C`).
     ToggleCorkboard,
+    /// Switches workspace back from Corkboard to the active prose Editor.
+    ShowEditorView,
+    /// Switches the active section tab inside the Right Inspector.
+    SetInspectorTab(InspectorTab),
     /// Opens a specific Chapter inside the Corkboard view.
     OpenChapterCorkboard(String),
     /// Filters the Corkboard view to a specific Chapter (`Some`) or all Chapters (`None`).
@@ -358,13 +370,29 @@ impl QuickSwitcherWidgets {
             open_btn.add_css_class("flat");
             open_btn.set_hexpand(true);
 
-            let icon = if cand.is_worldbuilding { "🌍" } else { "📄" };
+            let icon_name = if cand.is_worldbuilding {
+                "user-bookmarks-symbolic"
+            } else {
+                "document-text-symbolic"
+            };
+            let row_content = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+            let icon_img = gtk::Image::from_icon_name(icon_name);
+            icon_img.set_pixel_size(14);
+            icon_img.set_opacity(0.62);
+            icon_img.set_valign(gtk::Align::Center);
+
             let text_col = gtk::Box::new(gtk::Orientation::Vertical, 1);
-            let title_lbl =
-                gtk::Label::new(Some(&format!("{icon} {} ({})", cand.title, cand.group)));
+            text_col.set_hexpand(true);
+            let top_line = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+            let title_lbl = gtk::Label::new(Some(&cand.title));
+            title_lbl.set_hexpand(true);
             title_lbl.set_halign(gtk::Align::Start);
             title_lbl.set_ellipsize(gtk::pango::EllipsizeMode::End);
-            text_col.append(&title_lbl);
+            let grp_lbl = gtk::Label::new(Some(&humanize_group_name(&cand.group)));
+            grp_lbl.add_css_class("word-pill");
+            top_line.append(&title_lbl);
+            top_line.append(&grp_lbl);
+            text_col.append(&top_line);
 
             if let Some(syn) = &cand.synopsis {
                 let syn_lbl = gtk::Label::new(Some(syn));
@@ -373,7 +401,9 @@ impl QuickSwitcherWidgets {
                 syn_lbl.add_css_class("inspector-stat-label");
                 text_col.append(&syn_lbl);
             }
-            open_btn.set_child(Some(&text_col));
+            row_content.append(&icon_img);
+            row_content.append(&text_col);
+            open_btn.set_child(Some(&row_content));
 
             {
                 let tx = sender.input_sender().clone();
@@ -461,6 +491,7 @@ pub struct App {
 
     active_file: Option<PathBuf>,
     active_title: String,
+    active_group: String,
     active_rel_path: String,
     active_section: Option<VaultSection>,
     active_status: Option<SceneStatus>,
@@ -470,6 +501,7 @@ pub struct App {
     active_tags_line: String,
     active_stats: TextStats,
     backlink_count: usize,
+    snapshot_count: usize,
     trash_count: usize,
 
     is_dirty: bool,
@@ -477,6 +509,7 @@ pub struct App {
 
     show_binder: bool,
     show_inspector: bool,
+    inspector_tab: InspectorTab,
     distraction_free: bool,
     prev_sidebars: (bool, bool),
     live_preview: bool,
@@ -540,6 +573,7 @@ impl App {
         };
         self.editor.view.set_left_margin(side_margin);
         self.editor.view.set_right_margin(side_margin);
+        self.frontmatter_bar.set_horizontal_margin(side_margin);
     }
 
     fn persist_appearance(&mut self) {
@@ -581,18 +615,17 @@ impl App {
 
     fn header_title(&self) -> String {
         if self.show_corkboard {
-            let scope = self
-                .corkboard_filter
-                .as_deref()
-                .unwrap_or_else(|| self.locale.tr("Seluruh Naskah", "Full Manuscript"));
-            format!("🗂 Corkboard — {scope}")
+            match &self.corkboard_filter {
+                Some(ch) => format!("Corkboard  ·  {}", humanize_group_name(ch)),
+                None => "Corkboard".to_string(),
+            }
         } else if let Some(chapter) = &self.scrivenings_chapter {
             let dirty_mark = if !self.scrivenings_dirty.is_empty() {
                 "● "
             } else {
                 ""
             };
-            format!("{dirty_mark}📖 {chapter} (Scrivenings)")
+            format!("{dirty_mark}{}", humanize_group_name(chapter))
         } else if !self.active_title.is_empty() && self.active_file.is_some() {
             if self.is_dirty {
                 format!("● {}", self.active_title)
@@ -609,41 +642,43 @@ impl App {
     fn header_subtitle(&self) -> String {
         match &self.vault {
             Some(vault) if self.show_corkboard => format!(
-                "{} — {}",
+                "{}  ·  {}",
                 vault.config.book.title,
                 self.locale
                     .tr("Papan Kartu Alur Cerita", "Visual Plot Index Cards")
             ),
             Some(vault) if self.scrivenings_chapter.is_some() => format!(
-                "{} — Fokus: {}",
+                "{}  ·  {}",
                 vault.config.book.title,
                 if self.active_title.is_empty() {
-                    self.locale.tr("Seluruh Bab", "Whole Chapter")
+                    self.locale.tr("Mode Scrivenings", "Scrivenings Mode")
                 } else {
                     self.active_title.as_str()
                 }
             ),
             Some(vault) if self.active_file.is_some() => {
-                format!("{} — {}", vault.config.book.title, self.active_rel_path)
+                if self.active_group.is_empty() {
+                    vault.config.book.title.clone()
+                } else {
+                    format!(
+                        "{}  ·  {}",
+                        vault.config.book.title,
+                        humanize_group_name(&self.active_group)
+                    )
+                }
             }
             Some(vault) => vault.root.display().to_string(),
-            None => self
-                .locale
-                .tr(
-                    "Editor Novel Markdown Native untuk Linux",
-                    "Native Markdown Novel Studio for Linux",
-                )
-                .to_string(),
+            None => String::new(),
         }
     }
 
     fn save_state_label(&self) -> String {
         if self.active_file.is_none() && self.scrivenings_chapter.is_none() {
-            "Tidak ada berkas dibuka".to_string()
+            String::new()
         } else if self.has_any_dirty() {
-            "● Belum disimpan (Auto-save 2 dtk)...".to_string()
+            self.locale.tr("● Menyimpan…", "● Saving…").to_string()
         } else {
-            "✓ Tersimpan".to_string()
+            self.locale.tr("Tersimpan", "Saved").to_string()
         }
     }
 
@@ -791,15 +826,27 @@ impl App {
             .collect();
 
         for entry in ordered {
-            let icon = match entry.section {
-                VaultSection::Worldbuilding => "🌍",
-                VaultSection::Manuscript => "📄",
+            let icon_name = match entry.section {
+                VaultSection::Worldbuilding => "user-bookmarks-symbolic",
+                VaultSection::Manuscript => "document-text-symbolic",
             };
-            let btn = gtk::Button::with_label(&format!(
-                "{icon} {} ({})",
-                entry.display_title, entry.group
-            ));
+            let btn = gtk::Button::new();
             btn.add_css_class("flat");
+            let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+            let icon = gtk::Image::from_icon_name(icon_name);
+            icon.set_pixel_size(13);
+            icon.set_opacity(0.62);
+            let title_lbl = gtk::Label::new(Some(&entry.display_title));
+            title_lbl.set_hexpand(true);
+            title_lbl.set_halign(gtk::Align::Start);
+            title_lbl.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            let grp_lbl = gtk::Label::new(Some(&humanize_group_name(&entry.group)));
+            grp_lbl.add_css_class("word-pill");
+            row.append(&icon);
+            row.append(&title_lbl);
+            row.append(&grp_lbl);
+            btn.set_child(Some(&row));
+
             let tx = sender.input_sender().clone();
             let p = entry.path.clone();
             let pop_weak = self.split_picker_pop.downgrade();
@@ -875,6 +922,7 @@ impl App {
         guard.clear();
 
         let (Some(vault), Some(active_path)) = (&self.vault, self.active_file.as_deref()) else {
+            self.snapshot_count = 0;
             return;
         };
 
@@ -884,6 +932,7 @@ impl App {
             .unwrap_or_default();
 
         if let Ok(records) = vault.snapshots_for(active_path) {
+            self.snapshot_count = records.len();
             for rec in records {
                 let delta_text = if let Ok(snap_raw) =
                     read_snapshot_content(&vault.root, &doc_key, &rec.id)
@@ -988,6 +1037,7 @@ impl App {
         let mut extra_pairs = Vec::new();
         if let Some(entry) = self.vault.as_ref().and_then(|v| v.entry_by_path(path)) {
             self.active_title = entry.display_title.clone();
+            self.active_group = entry.group.clone();
             self.active_rel_path = entry.rel_path.display().to_string();
             self.active_section = Some(entry.section);
             self.active_status = entry.status;
@@ -998,7 +1048,8 @@ impl App {
             extra_pairs = entry.extra_properties.clone();
         }
 
-        self.frontmatter_bar.sync_properties(&extra_pairs, sender);
+        self.frontmatter_bar
+            .sync_properties(&extra_pairs, self.active_section, sender);
         self.inspector_controls.sync_from_metadata(
             self.active_status,
             self.active_pov.as_deref(),
@@ -1334,178 +1385,6 @@ fn build_targets_popover(sender: &ComponentSender<App>) -> gtk::Popover {
     popover
 }
 
-fn build_writing_modes_popover(sender: &ComponentSender<App>) -> gtk::Popover {
-    let popover = gtk::Popover::new();
-    let vbox = gtk::Box::new(gtk::Orientation::Vertical, 4);
-    vbox.set_margin_top(8);
-    vbox.set_margin_bottom(8);
-    vbox.set_margin_start(8);
-    vbox.set_margin_end(8);
-
-    let modes = [
-        (
-            "Toggle Hybrid Live-Preview / Source Mode (Ctrl+M)",
-            AppMsg::ToggleLivePreview,
-        ),
-        ("Toggle Focus Mode (Ctrl+Shift+F)", AppMsg::ToggleFocusMode),
-        (
-            "Toggle Typewriter Scrolling (Ctrl+Shift+T)",
-            AppMsg::ToggleTypewriterMode,
-        ),
-        (
-            "Toggle Smart Typography (— … “ ”)",
-            AppMsg::ToggleSmartTypography,
-        ),
-    ];
-
-    for (label, msg) in modes {
-        let btn = gtk::Button::with_label(label);
-        btn.add_css_class("flat");
-        let tx = sender.input_sender().clone();
-        let pop_weak = popover.downgrade();
-        btn.connect_clicked(move |_| {
-            let _ = tx.send(msg.clone());
-            if let Some(pop) = pop_weak.upgrade() {
-                pop.popdown();
-            }
-        });
-        vbox.append(&btn);
-    }
-
-    vbox.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-
-    let themes = [
-        ("Tema: Ikuti Sistem Linux", AppTheme::System),
-        ("Tema: Kertas Bersih (Light)", AppTheme::Light),
-        ("Tema: Mode Gelap (Dark)", AppTheme::Dark),
-        ("Tema: Kertas Hangat (Sepia)", AppTheme::Sepia),
-    ];
-
-    for (label, theme) in themes {
-        let btn = gtk::Button::with_label(label);
-        btn.add_css_class("flat");
-        let tx = sender.input_sender().clone();
-        let pop_weak = popover.downgrade();
-        btn.connect_clicked(move |_| {
-            let _ = tx.send(AppMsg::SetTheme(theme));
-            if let Some(pop) = pop_weak.upgrade() {
-                pop.popdown();
-            }
-        });
-        vbox.append(&btn);
-    }
-
-    vbox.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-
-    for (label, loc) in [
-        ("Bahasa Antarmuka: Indonesia (ID)", UiLocale::Id),
-        ("UI Language: English (EN)", UiLocale::En),
-    ] {
-        let btn = gtk::Button::with_label(label);
-        btn.add_css_class("flat");
-        let tx = sender.input_sender().clone();
-        let pop_weak = popover.downgrade();
-        btn.connect_clicked(move |_| {
-            let _ = tx.send(AppMsg::SetLocale(loc));
-            if let Some(pop) = pop_weak.upgrade() {
-                pop.popdown();
-            }
-        });
-        vbox.append(&btn);
-    }
-
-    popover.set_child(Some(&vbox));
-    popover
-}
-
-fn build_typography_popover(sender: &ComponentSender<App>) -> gtk::Popover {
-    let popover = gtk::Popover::new();
-    let vbox = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    vbox.set_margin_top(10);
-    vbox.set_margin_bottom(10);
-    vbox.set_margin_start(10);
-    vbox.set_margin_end(10);
-    vbox.set_width_request(250);
-
-    let fam_hdr = gtk::Label::new(Some("JENIS HURUF PROSA"));
-    fam_hdr.set_halign(gtk::Align::Start);
-    fam_hdr.add_css_class("section-heading");
-    vbox.append(&fam_hdr);
-
-    for (lbl, fam) in [
-        ("Serif Sastra (Literata / Noto Serif)", EditorFontFamily::Serif),
-        ("Sans-Serif Modern (Inter / Cantarell)", EditorFontFamily::Sans),
-        ("Monospace Struktural", EditorFontFamily::Monospace),
-    ] {
-        let btn = gtk::Button::with_label(lbl);
-        btn.add_css_class("flat");
-        let tx = sender.input_sender().clone();
-        btn.connect_clicked(move |_| {
-            let _ = tx.send(AppMsg::SetFontFamily(fam));
-        });
-        vbox.append(&btn);
-    }
-
-    vbox.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-
-    let size_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-    let size_lbl = gtk::Label::new(Some("Ukuran Huruf"));
-    size_lbl.set_hexpand(true);
-    size_lbl.set_halign(gtk::Align::Start);
-    let btn_smaller = gtk::Button::with_label("A−");
-    let btn_larger = gtk::Button::with_label("A+");
-    {
-        let tx = sender.input_sender().clone();
-        btn_smaller.connect_clicked(move |_| {
-            let _ = tx.send(AppMsg::AdjustFontSize(-1));
-        });
-    }
-    {
-        let tx = sender.input_sender().clone();
-        btn_larger.connect_clicked(move |_| {
-            let _ = tx.send(AppMsg::AdjustFontSize(1));
-        });
-    }
-    size_row.append(&size_lbl);
-    size_row.append(&btn_smaller);
-    size_row.append(&btn_larger);
-    vbox.append(&size_row);
-
-    vbox.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-
-    let width_hdr = gtk::Label::new(Some("LEBAR KOLOM & SPASI BARIS"));
-    width_hdr.set_halign(gtk::Align::Start);
-    width_hdr.add_css_class("section-heading");
-    vbox.append(&width_hdr);
-
-    let width_row = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-    for (lbl, px) in [("Sempit", 620u32), ("Ideal", 760u32), ("Lebar", 940u32)] {
-        let b = gtk::Button::with_label(lbl);
-        b.set_hexpand(true);
-        let tx = sender.input_sender().clone();
-        b.connect_clicked(move |_| {
-            let _ = tx.send(AppMsg::SetMaxColumnWidth(px));
-        });
-        width_row.append(&b);
-    }
-    vbox.append(&width_row);
-
-    let spacing_row = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-    for (lbl, sp) in [("Rapat", 3u32), ("Nyaman", 6u32), ("Lega", 10u32)] {
-        let b = gtk::Button::with_label(lbl);
-        b.set_hexpand(true);
-        let tx = sender.input_sender().clone();
-        b.connect_clicked(move |_| {
-            let _ = tx.send(AppMsg::SetLineSpacing(sp));
-        });
-        spacing_row.append(&b);
-    }
-    vbox.append(&spacing_row);
-
-    popover.set_child(Some(&vbox));
-    popover
-}
-
 #[relm4::component(pub)]
 impl SimpleComponent for App {
     type Init = Option<PathBuf>;
@@ -1524,6 +1403,9 @@ impl SimpleComponent for App {
                 #[wrap(Some)]
                 set_child = &adw::ToolbarView {
                     add_top_bar = &adw::HeaderBar {
+                        set_show_start_title_buttons: true,
+                        set_show_end_title_buttons: true,
+
                         #[wrap(Some)]
                         set_title_widget = &adw::WindowTitle {
                             #[watch]
@@ -1532,128 +1414,478 @@ impl SimpleComponent for App {
                             set_subtitle: &model.header_subtitle(),
                         },
 
+                        // Left: Binder toggle + Vault menu + Quick Switcher + Editor/Corkboard segment
                         pack_start = &gtk::Button {
                             set_icon_name: "sidebar-show-symbolic",
+                            add_css_class: "flat",
                             set_tooltip_text: Some("Tampilkan / Sembunyikan Binder (Ctrl+\\)"),
                             #[watch]
-                            set_class_active: ("accent", model.show_binder),
+                            set_class_active: ("toolbar-toggle-active", model.show_binder),
                             connect_clicked => AppMsg::ToggleBinder,
                         },
 
-                        pack_start = &gtk::Button {
+                        pack_start = &gtk::MenuButton {
                             set_icon_name: "folder-open-symbolic",
-                            set_tooltip_text: Some("Buka Folder Vault Lokal (Ctrl+O)"),
-                            connect_clicked => AppMsg::RequestOpenVaultDialog,
-                        },
+                            add_css_class: "flat",
+                            set_tooltip_text: Some("Proyek & Folder Vault"),
 
-                        pack_start = &gtk::Button {
-                            set_icon_name: "folder-new-symbolic",
-                            set_tooltip_text: Some("Buat Vault Proyek Baru..."),
-                            connect_clicked => AppMsg::RequestInitVaultDialog,
+                            #[wrap(Some)]
+                            set_popover = &gtk::Popover {
+                                #[wrap(Some)]
+                                set_child = &gtk::Box {
+                                    set_orientation: gtk::Orientation::Vertical,
+                                    set_spacing: 2,
+                                    set_margin_all: 6,
+                                    set_width_request: 220,
+
+                                    gtk::Button {
+                                        #[watch]
+                                        set_label: model.locale.tr("Buka Folder Vault…  (Ctrl+O)", "Open Vault Folder…  (Ctrl+O)"),
+                                        add_css_class: "flat",
+                                        connect_clicked => AppMsg::RequestOpenVaultDialog,
+                                    },
+
+                                    gtk::Button {
+                                        #[watch]
+                                        set_label: model.locale.tr("Buat Vault Baru…", "New Project Vault…"),
+                                        add_css_class: "flat",
+                                        connect_clicked => AppMsg::RequestInitVaultDialog,
+                                    },
+
+                                    gtk::Button {
+                                        #[watch]
+                                        set_visible: model.sample_vault_path.is_some(),
+                                        #[watch]
+                                        set_label: model.locale.tr("Buka Contoh Novel", "Open Sample Novel"),
+                                        add_css_class: "flat",
+                                        connect_clicked => AppMsg::OpenSampleVault,
+                                    },
+
+                                    gtk::Separator {
+                                        #[watch]
+                                        set_visible: model.vault.is_some(),
+                                        set_orientation: gtk::Orientation::Horizontal,
+                                        set_margin_top: 4,
+                                        set_margin_bottom: 4,
+                                    },
+
+                                    gtk::Button {
+                                        #[watch]
+                                        set_visible: model.vault.is_some(),
+                                        #[watch]
+                                        set_label: model.locale.tr("Muat Ulang Indeks Vault", "Reload Vault Index"),
+                                        add_css_class: "flat",
+                                        connect_clicked => AppMsg::ReloadVault,
+                                    },
+                                }
+                            },
                         },
 
                         pack_start = &gtk::MenuButton {
-                            set_icon_name: "system-search-symbolic",
-                            set_tooltip_text: Some("Quick Switcher — Cari catatan atau #tag (Ctrl+K / Ctrl+P)"),
                             #[watch]
-                            set_sensitive: model.vault.is_some(),
+                            set_visible: model.vault.is_some(),
+                            set_icon_name: "system-search-symbolic",
+                            add_css_class: "flat",
+                            set_tooltip_text: Some("Quick Switcher — Cari adegan, karakter, atau #tag (Ctrl+K)"),
                             set_popover: Some(&quick_switcher_pop),
                         },
 
-                        pack_start = &gtk::Button {
-                            set_icon_name: "view-grid-symbolic",
-                            set_tooltip_text: Some("Corkboard — Papan Kartu Adegan Interaktif (Ctrl+Shift+C)"),
+                        pack_start = &gtk::Box {
                             #[watch]
-                            set_sensitive: model.vault.is_some(),
-                            #[watch]
-                            set_class_active: ("accent", model.show_corkboard),
-                            connect_clicked => AppMsg::ToggleCorkboard,
+                            set_visible: model.vault.is_some(),
+                            set_orientation: gtk::Orientation::Horizontal,
+                            add_css_class: "linked",
+                            set_margin_start: 4,
+
+                            gtk::Button {
+                                set_icon_name: "document-edit-symbolic",
+                                set_tooltip_text: Some("Ruang Tulis Naskah"),
+                                #[watch]
+                                set_class_active: ("toolbar-toggle-active", !model.show_corkboard),
+                                connect_clicked => AppMsg::ShowEditorView,
+                            },
+
+                            gtk::Button {
+                                set_icon_name: "view-grid-symbolic",
+                                set_tooltip_text: Some("Corkboard — Papan Kartu Alur Cerita (Ctrl+Shift+C)"),
+                                #[watch]
+                                set_class_active: ("toolbar-toggle-active", model.show_corkboard),
+                                connect_clicked => AppMsg::ToggleCorkboard,
+                            },
                         },
 
+                        // Right: Inspector toggle + Export + Split View + Unified Studio & Typography (`Aa`)
                         pack_end = &gtk::Button {
                             set_icon_name: "sidebar-show-right-symbolic",
+                            add_css_class: "flat",
                             set_tooltip_text: Some("Tampilkan / Sembunyikan Inspektur (Ctrl+Alt+I)"),
                             #[watch]
-                            set_class_active: ("accent", model.show_inspector),
+                            set_class_active: ("toolbar-toggle-active", model.show_inspector),
                             connect_clicked => AppMsg::ToggleInspector,
                         },
 
                         pack_end = &gtk::Button {
-                            set_icon_name: "document-send-symbolic",
-                            set_tooltip_text: Some("The Compiler — Ekspor Buku ke EPUB / PDF / DOCX / MD (Ctrl+Shift+E)"),
                             #[watch]
-                            set_sensitive: model.vault.is_some(),
+                            set_visible: model.vault.is_some(),
+                            set_icon_name: "document-send-symbolic",
+                            add_css_class: "flat",
+                            set_tooltip_text: Some("Ekspor Buku — EPUB, PDF, DOCX, Markdown (Ctrl+Shift+E)"),
                             connect_clicked => AppMsg::OpenCompilerDialog,
                         },
 
                         pack_end = &gtk::Button {
+                            #[watch]
+                            set_visible: model.vault.is_some(),
                             set_icon_name: "view-dual-symbolic",
-                            set_tooltip_text: Some("Split View — Buka lembar referensi di sisi kanan (Ctrl+Shift+\\)"),
+                            add_css_class: "flat",
+                            set_tooltip_text: Some("Split View — Panel Referensi Samping (Ctrl+Shift+\\)"),
                             #[watch]
-                            set_class_active: ("accent", model.show_split_view),
-                            #[watch]
-                            set_sensitive: model.vault.is_some(),
+                            set_class_active: ("toolbar-toggle-active", model.show_split_view),
                             connect_clicked => AppMsg::ToggleSplitView,
-                        },
-
-                        pack_end = &gtk::Button {
-                            set_icon_name: "fullscreen-symbolic",
-                            set_tooltip_text: Some("Distraction-Free Mode (Ctrl+Shift+D)"),
-                            #[watch]
-                            set_class_active: ("suggested-action", model.distraction_free),
-                            connect_clicked => AppMsg::ToggleDistractionFree,
                         },
 
                         pack_end = &gtk::MenuButton {
                             set_icon_name: "font-x-generic-symbolic",
-                            set_tooltip_text: Some("Tipografi Editor (Jenis Huruf, Ukuran, Lebar Kolom, Spasi Baris)"),
-                            set_popover: Some(&typography_popover),
-                        },
+                            add_css_class: "flat",
+                            set_tooltip_text: Some("Tampilan, Tipografi & Mode Menulis"),
 
-                        pack_end = &gtk::MenuButton {
-                            set_icon_name: "applications-utilities-symbolic",
-                            set_tooltip_text: Some("Mode Menulis, Tema & Bahasa (Live-Preview, Focus, Typewriter, Sepia)"),
-                            set_popover: Some(&writing_modes_popover),
-                        },
+                            #[wrap(Some)]
+                            set_popover = &gtk::Popover {
+                                #[wrap(Some)]
+                                set_child = &gtk::Box {
+                                    set_orientation: gtk::Orientation::Vertical,
+                                    set_spacing: 10,
+                                    set_margin_all: 12,
+                                    set_width_request: 280,
+                                    add_css_class: "studio-popover",
 
-                        pack_end = &gtk::Button {
-                            set_icon_name: "document-properties-symbolic",
-                            set_tooltip_text: Some("Hybrid Live-Preview / Source Mode (Ctrl+M)"),
-                            #[watch]
-                            set_class_active: ("accent", model.live_preview),
-                            connect_clicked => AppMsg::ToggleLivePreview,
-                        },
+                                    // 1. Paper / Theme Selector
+                                    gtk::Label {
+                                        #[watch]
+                                        set_label: model.locale.tr("TEMA KERTAS", "APPEARANCE"),
+                                        set_halign: gtk::Align::Start,
+                                        add_css_class: "section-heading",
+                                    },
 
-                        pack_end = &gtk::Button {
-                            set_icon_name: "format-justify-center-symbolic",
-                            set_tooltip_text: Some("Typewriter Scrolling — kunci baris ketik di tengah layar (Ctrl+Shift+T)"),
-                            #[watch]
-                            set_class_active: ("accent", model.typewriter_mode),
-                            connect_clicked => AppMsg::ToggleTypewriterMode,
-                        },
+                                    gtk::Box {
+                                        set_orientation: gtk::Orientation::Horizontal,
+                                        set_homogeneous: true,
+                                        add_css_class: "linked",
 
-                        pack_end = &gtk::Button {
-                            set_icon_name: "view-reveal-symbolic",
-                            set_tooltip_text: Some("Focus Mode — redupkan paragraf selain yang aktif (Ctrl+Shift+F)"),
-                            #[watch]
-                            set_class_active: ("accent", model.focus_mode),
-                            connect_clicked => AppMsg::ToggleFocusMode,
-                        },
+                                        gtk::Button {
+                                            #[watch]
+                                            set_label: model.locale.tr("Sistem", "Auto"),
+                                            #[watch]
+                                            set_class_active: ("studio-segment-active", model.theme == AppTheme::System),
+                                            connect_clicked => AppMsg::SetTheme(AppTheme::System),
+                                        },
+                                        gtk::Button {
+                                            #[watch]
+                                            set_label: model.locale.tr("Terang", "Light"),
+                                            #[watch]
+                                            set_class_active: ("studio-segment-active", model.theme == AppTheme::Light),
+                                            connect_clicked => AppMsg::SetTheme(AppTheme::Light),
+                                        },
+                                        gtk::Button {
+                                            set_label: "Sepia",
+                                            #[watch]
+                                            set_class_active: ("studio-segment-active", model.theme == AppTheme::Sepia),
+                                            connect_clicked => AppMsg::SetTheme(AppTheme::Sepia),
+                                        },
+                                        gtk::Button {
+                                            #[watch]
+                                            set_label: model.locale.tr("Gelap", "Dark"),
+                                            #[watch]
+                                            set_class_active: ("studio-segment-active", model.theme == AppTheme::Dark),
+                                            connect_clicked => AppMsg::SetTheme(AppTheme::Dark),
+                                        },
+                                    },
 
-                        pack_end = &gtk::MenuButton {
-                            set_icon_name: "camera-photo-symbolic",
-                            set_tooltip_text: Some("Ambil Snapshot Versi Adegan (Ctrl+Shift+S)"),
-                            #[watch]
-                            set_sensitive: model.active_file.is_some(),
-                            set_popover: Some(&snapshot_popover),
-                        },
+                                    // 2. Prose Typography
+                                    gtk::Label {
+                                        #[watch]
+                                        set_label: model.locale.tr("TIPOGRAFI PROSA", "TYPOGRAPHY"),
+                                        set_halign: gtk::Align::Start,
+                                        set_margin_top: 2,
+                                        add_css_class: "section-heading",
+                                    },
 
-                        pack_end = &gtk::Button {
-                            set_icon_name: "document-save-symbolic",
-                            set_tooltip_text: Some("Simpan Sekarang (Ctrl+S)"),
-                            #[watch]
-                            set_sensitive: model.has_any_dirty(),
-                            connect_clicked => AppMsg::SaveNow,
+                                    gtk::Box {
+                                        set_orientation: gtk::Orientation::Horizontal,
+                                        set_homogeneous: true,
+                                        add_css_class: "linked",
+
+                                        gtk::Button {
+                                            set_label: "Serif",
+                                            #[watch]
+                                            set_class_active: ("studio-segment-active", model.appearance.font_family == EditorFontFamily::Serif),
+                                            connect_clicked => AppMsg::SetFontFamily(EditorFontFamily::Serif),
+                                        },
+                                        gtk::Button {
+                                            set_label: "Sans",
+                                            #[watch]
+                                            set_class_active: ("studio-segment-active", model.appearance.font_family == EditorFontFamily::Sans),
+                                            connect_clicked => AppMsg::SetFontFamily(EditorFontFamily::Sans),
+                                        },
+                                        gtk::Button {
+                                            set_label: "Mono",
+                                            #[watch]
+                                            set_class_active: ("studio-segment-active", model.appearance.font_family == EditorFontFamily::Monospace),
+                                            connect_clicked => AppMsg::SetFontFamily(EditorFontFamily::Monospace),
+                                        },
+                                    },
+
+                                    gtk::Box {
+                                        set_orientation: gtk::Orientation::Horizontal,
+                                        set_spacing: 8,
+
+                                        gtk::Label {
+                                            #[watch]
+                                            set_label: model.locale.tr("Ukuran Huruf", "Font Size"),
+                                            set_hexpand: true,
+                                            set_halign: gtk::Align::Start,
+                                            add_css_class: "inspector-stat-label",
+                                        },
+
+                                        gtk::Box {
+                                            set_orientation: gtk::Orientation::Horizontal,
+                                            add_css_class: "linked",
+
+                                            gtk::Button {
+                                                set_label: "A−",
+                                                connect_clicked => AppMsg::AdjustFontSize(-1),
+                                            },
+                                            gtk::Button {
+                                                #[watch]
+                                                set_label: &format!("{} pt", model.appearance.font_size_pt),
+                                                set_sensitive: false,
+                                            },
+                                            gtk::Button {
+                                                set_label: "A+",
+                                                connect_clicked => AppMsg::AdjustFontSize(1),
+                                            },
+                                        },
+                                    },
+
+                                    gtk::Box {
+                                        set_orientation: gtk::Orientation::Horizontal,
+                                        set_homogeneous: true,
+                                        add_css_class: "linked",
+
+                                        gtk::Button {
+                                            #[watch]
+                                            set_label: model.locale.tr("Sempit", "Narrow"),
+                                            #[watch]
+                                            set_class_active: ("studio-segment-active", model.appearance.max_line_width_px <= 640),
+                                            connect_clicked => AppMsg::SetMaxColumnWidth(620),
+                                        },
+                                        gtk::Button {
+                                            set_label: "Ideal",
+                                            #[watch]
+                                            set_class_active: ("studio-segment-active", model.appearance.max_line_width_px > 640 && model.appearance.max_line_width_px < 900),
+                                            connect_clicked => AppMsg::SetMaxColumnWidth(760),
+                                        },
+                                        gtk::Button {
+                                            #[watch]
+                                            set_label: model.locale.tr("Lebar", "Wide"),
+                                            #[watch]
+                                            set_class_active: ("studio-segment-active", model.appearance.max_line_width_px >= 900),
+                                            connect_clicked => AppMsg::SetMaxColumnWidth(940),
+                                        },
+                                    },
+
+                                    gtk::Box {
+                                        set_orientation: gtk::Orientation::Horizontal,
+                                        set_homogeneous: true,
+                                        add_css_class: "linked",
+
+                                        gtk::Button {
+                                            #[watch]
+                                            set_label: model.locale.tr("Rapat", "Compact"),
+                                            #[watch]
+                                            set_class_active: ("studio-segment-active", model.appearance.line_spacing_px <= 4),
+                                            connect_clicked => AppMsg::SetLineSpacing(3),
+                                        },
+                                        gtk::Button {
+                                            #[watch]
+                                            set_label: model.locale.tr("Nyaman", "Normal"),
+                                            #[watch]
+                                            set_class_active: ("studio-segment-active", model.appearance.line_spacing_px > 4 && model.appearance.line_spacing_px < 9),
+                                            connect_clicked => AppMsg::SetLineSpacing(6),
+                                        },
+                                        gtk::Button {
+                                            #[watch]
+                                            set_label: model.locale.tr("Lega", "Relaxed"),
+                                            #[watch]
+                                            set_class_active: ("studio-segment-active", model.appearance.line_spacing_px >= 9),
+                                            connect_clicked => AppMsg::SetLineSpacing(10),
+                                        },
+                                    },
+
+                                    gtk::Separator {
+                                        set_orientation: gtk::Orientation::Horizontal,
+                                    },
+
+                                    // 3. Writing Modes & Focus Controls
+                                    gtk::Label {
+                                        #[watch]
+                                        set_label: model.locale.tr("MODE MENULIS", "WRITING MODES"),
+                                        set_halign: gtk::Align::Start,
+                                        add_css_class: "section-heading",
+                                    },
+
+                                    gtk::Box {
+                                        set_orientation: gtk::Orientation::Vertical,
+                                        set_spacing: 2,
+
+                                        gtk::Button {
+                                            add_css_class: "flat",
+                                            add_css_class: "studio-mode-row",
+                                            connect_clicked => AppMsg::ToggleLivePreview,
+
+                                            #[wrap(Some)]
+                                            set_child = &gtk::Box {
+                                                set_orientation: gtk::Orientation::Horizontal,
+                                                gtk::Label {
+                                                    set_label: "Hybrid Live-Preview",
+                                                    set_hexpand: true,
+                                                    set_halign: gtk::Align::Start,
+                                                },
+                                                gtk::Label {
+                                                    #[watch]
+                                                    set_label: if model.live_preview { "ON" } else { "OFF" },
+                                                    #[watch]
+                                                    set_class_active: ("studio-badge-on", model.live_preview),
+                                                    #[watch]
+                                                    set_class_active: ("studio-badge-off", !model.live_preview),
+                                                },
+                                            },
+                                        },
+
+                                        gtk::Button {
+                                            add_css_class: "flat",
+                                            add_css_class: "studio-mode-row",
+                                            connect_clicked => AppMsg::ToggleFocusMode,
+
+                                            #[wrap(Some)]
+                                            set_child = &gtk::Box {
+                                                set_orientation: gtk::Orientation::Horizontal,
+                                                gtk::Label {
+                                                    #[watch]
+                                                    set_label: model.locale.tr("Fokus Paragraf", "Paragraph Focus"),
+                                                    set_hexpand: true,
+                                                    set_halign: gtk::Align::Start,
+                                                },
+                                                gtk::Label {
+                                                    #[watch]
+                                                    set_label: if model.focus_mode { "ON" } else { "OFF" },
+                                                    #[watch]
+                                                    set_class_active: ("studio-badge-on", model.focus_mode),
+                                                    #[watch]
+                                                    set_class_active: ("studio-badge-off", !model.focus_mode),
+                                                },
+                                            },
+                                        },
+
+                                        gtk::Button {
+                                            add_css_class: "flat",
+                                            add_css_class: "studio-mode-row",
+                                            connect_clicked => AppMsg::ToggleTypewriterMode,
+
+                                            #[wrap(Some)]
+                                            set_child = &gtk::Box {
+                                                set_orientation: gtk::Orientation::Horizontal,
+                                                gtk::Label {
+                                                    set_label: "Typewriter Scroll",
+                                                    set_hexpand: true,
+                                                    set_halign: gtk::Align::Start,
+                                                },
+                                                gtk::Label {
+                                                    #[watch]
+                                                    set_label: if model.typewriter_mode { "ON" } else { "OFF" },
+                                                    #[watch]
+                                                    set_class_active: ("studio-badge-on", model.typewriter_mode),
+                                                    #[watch]
+                                                    set_class_active: ("studio-badge-off", !model.typewriter_mode),
+                                                },
+                                            },
+                                        },
+
+                                        gtk::Button {
+                                            add_css_class: "flat",
+                                            add_css_class: "studio-mode-row",
+                                            connect_clicked => AppMsg::ToggleDistractionFree,
+
+                                            #[wrap(Some)]
+                                            set_child = &gtk::Box {
+                                                set_orientation: gtk::Orientation::Horizontal,
+                                                gtk::Label {
+                                                    #[watch]
+                                                    set_label: model.locale.tr("Mode Zen (Tanpa Panel)", "Zen Mode (Distraction-Free)"),
+                                                    set_hexpand: true,
+                                                    set_halign: gtk::Align::Start,
+                                                },
+                                                gtk::Label {
+                                                    #[watch]
+                                                    set_label: if model.distraction_free { "ON" } else { "OFF" },
+                                                    #[watch]
+                                                    set_class_active: ("studio-badge-on", model.distraction_free),
+                                                    #[watch]
+                                                    set_class_active: ("studio-badge-off", !model.distraction_free),
+                                                },
+                                            },
+                                        },
+
+                                        gtk::Button {
+                                            add_css_class: "flat",
+                                            add_css_class: "studio-mode-row",
+                                            connect_clicked => AppMsg::ToggleSmartTypography,
+
+                                            #[wrap(Some)]
+                                            set_child = &gtk::Box {
+                                                set_orientation: gtk::Orientation::Horizontal,
+                                                gtk::Label {
+                                                    set_label: "Smart Typography  (— … “ ”)",
+                                                    set_hexpand: true,
+                                                    set_halign: gtk::Align::Start,
+                                                },
+                                                gtk::Label {
+                                                    #[watch]
+                                                    set_label: if model.smart_typography { "ON" } else { "OFF" },
+                                                    #[watch]
+                                                    set_class_active: ("studio-badge-on", model.smart_typography),
+                                                    #[watch]
+                                                    set_class_active: ("studio-badge-off", !model.smart_typography),
+                                                },
+                                            },
+                                        },
+                                    },
+
+                                    gtk::Separator {
+                                        set_orientation: gtk::Orientation::Horizontal,
+                                    },
+
+                                    // 4. UI Language Switcher
+                                    gtk::Box {
+                                        set_orientation: gtk::Orientation::Horizontal,
+                                        set_homogeneous: true,
+                                        add_css_class: "linked",
+
+                                        gtk::Button {
+                                            set_label: "Bahasa Indonesia",
+                                            #[watch]
+                                            set_class_active: ("studio-segment-active", model.locale == UiLocale::Id),
+                                            connect_clicked => AppMsg::SetLocale(UiLocale::Id),
+                                        },
+                                        gtk::Button {
+                                            set_label: "English",
+                                            #[watch]
+                                            set_class_active: ("studio-segment-active", model.locale == UiLocale::En),
+                                            connect_clicked => AppMsg::SetLocale(UiLocale::En),
+                                        },
+                                    },
+                                }
+                            },
                         },
                     },
 
@@ -1663,10 +1895,10 @@ impl SimpleComponent for App {
                         set_hexpand: true,
                         set_vexpand: true,
 
-                        // === 3-Column Adaptive Workspace ===
+                        // === 3-Column Calm Adaptive Workspace ===
                         gtk::Paned {
                             set_orientation: gtk::Orientation::Horizontal,
-                            set_position: 265,
+                            set_position: 262,
                             set_resize_start_child: false,
                             set_shrink_start_child: false,
                             set_hexpand: true,
@@ -1678,38 +1910,32 @@ impl SimpleComponent for App {
                                 #[watch]
                                 set_visible: model.show_binder,
                                 set_orientation: gtk::Orientation::Vertical,
-                                set_width_request: 245,
+                                set_width_request: 248,
                                 add_css_class: "binder-sidebar",
 
                                 gtk::Box {
                                     set_orientation: gtk::Orientation::Horizontal,
                                     set_spacing: 6,
-                                    set_margin_top: 10,
-                                    set_margin_bottom: 6,
-                                    set_margin_start: 12,
-                                    set_margin_end: 8,
+                                    add_css_class: "binder-project-header",
 
                                     gtk::Label {
                                         #[watch]
-                                        set_label: model.vault.as_ref().map(|v| v.config.book.title.as_str()).unwrap_or("THE BINDER"),
+                                        set_label: model.vault.as_ref().map(|v| v.config.book.title.as_str()).unwrap_or("Proyek"),
                                         set_hexpand: true,
                                         set_halign: gtk::Align::Start,
                                         set_ellipsize: gtk::pango::EllipsizeMode::End,
-                                        add_css_class: "heading",
+                                        add_css_class: "binder-project-title",
                                     },
 
                                     gtk::Button {
+                                        #[watch]
+                                        set_visible: model.vault.is_some(),
                                         set_icon_name: "view-refresh-symbolic",
                                         add_css_class: "flat",
-                                        set_tooltip_text: Some("Muat ulang daftar berkas & indeks SQLite"),
-                                        #[watch]
-                                        set_sensitive: model.vault.is_some(),
+                                        add_css_class: "compact-icon-btn",
+                                        set_tooltip_text: Some("Segarkan berkas & indeks SQLite"),
                                         connect_clicked => AppMsg::ReloadVault,
                                     },
-                                },
-
-                                gtk::Separator {
-                                    set_orientation: gtk::Orientation::Horizontal,
                                 },
 
                                 gtk::ScrolledWindow {
@@ -1718,19 +1944,21 @@ impl SimpleComponent for App {
 
                                     gtk::Box {
                                         set_orientation: gtk::Orientation::Vertical,
-                                        set_spacing: 8,
-                                        set_margin_top: 10,
-                                        set_margin_bottom: 16,
+                                        set_spacing: 6,
+                                        set_margin_top: 4,
+                                        set_margin_bottom: 18,
                                         set_margin_start: 10,
                                         set_margin_end: 10,
 
-                                        // Section 1: MANUSCRIPT
+                                        // Section 1: Manuscript
                                         gtk::Box {
                                             set_orientation: gtk::Orientation::Horizontal,
                                             set_spacing: 4,
+                                            set_margin_start: 4,
 
                                             gtk::Label {
-                                                set_label: "MANUSCRIPT (NASKAH)",
+                                                #[watch]
+                                                set_label: model.locale.tr("NASKAH", "MANUSCRIPT"),
                                                 set_hexpand: true,
                                                 set_halign: gtk::Align::Start,
                                                 add_css_class: "section-heading",
@@ -1739,7 +1967,8 @@ impl SimpleComponent for App {
                                             gtk::MenuButton {
                                                 set_icon_name: "list-add-symbolic",
                                                 add_css_class: "flat",
-                                                set_tooltip_text: Some("Tambah Adegan Baru"),
+                                                add_css_class: "compact-icon-btn",
+                                                set_tooltip_text: Some("Tambah adegan baru"),
                                                 #[watch]
                                                 set_sensitive: model.vault.is_some(),
                                                 set_popover: Some(&new_scene_popover),
@@ -1749,22 +1978,19 @@ impl SimpleComponent for App {
                                         #[local_ref]
                                         manuscript_box -> gtk::Box {
                                             set_orientation: gtk::Orientation::Vertical,
-                                            set_spacing: 2,
+                                            set_spacing: 1,
                                         },
 
-                                        gtk::Separator {
-                                            set_orientation: gtk::Orientation::Horizontal,
-                                            set_margin_top: 6,
-                                            set_margin_bottom: 4,
-                                        },
-
-                                        // Section 2: WORLDBUILDING
+                                        // Section 2: Worldbuilding
                                         gtk::Box {
                                             set_orientation: gtk::Orientation::Horizontal,
                                             set_spacing: 4,
+                                            set_margin_top: 14,
+                                            set_margin_start: 4,
 
                                             gtk::Label {
-                                                set_label: "WORLDBUILDING (LORE)",
+                                                #[watch]
+                                                set_label: model.locale.tr("DUNIA CERITA", "WORLDBUILDING"),
                                                 set_hexpand: true,
                                                 set_halign: gtk::Align::Start,
                                                 add_css_class: "section-heading",
@@ -1773,7 +1999,8 @@ impl SimpleComponent for App {
                                             gtk::MenuButton {
                                                 set_icon_name: "list-add-symbolic",
                                                 add_css_class: "flat",
-                                                set_tooltip_text: Some("Tambah Catatan Karakter / Lokasi / Lore"),
+                                                add_css_class: "compact-icon-btn",
+                                                set_tooltip_text: Some("Tambah catatan karakter, lokasi, atau lore"),
                                                 #[watch]
                                                 set_sensitive: model.vault.is_some(),
                                                 set_popover: Some(&new_lore_popover),
@@ -1783,70 +2010,85 @@ impl SimpleComponent for App {
                                         #[local_ref]
                                         worldbuilding_box -> gtk::Box {
                                             set_orientation: gtk::Orientation::Vertical,
-                                            set_spacing: 2,
+                                            set_spacing: 1,
                                         },
                                     },
                                 },
 
-                                gtk::Separator {
-                                    set_orientation: gtk::Orientation::Horizontal,
-                                },
-
-                                // Binder Footer: `.loom/trash/` Soft-Delete Recovery
+                                // Binder Footer: only visible when `.loom/trash/` actually has items!
                                 gtk::Box {
+                                    #[watch]
+                                    set_visible: model.trash_count > 0,
                                     set_orientation: gtk::Orientation::Horizontal,
-                                    set_margin_top: 6,
-                                    set_margin_bottom: 6,
+                                    set_margin_top: 4,
+                                    set_margin_bottom: 8,
                                     set_margin_start: 10,
                                     set_margin_end: 10,
 
                                     gtk::MenuButton {
-                                        #[watch]
-                                        set_label: &format!("🗑 Trash ({})", model.trash_count),
                                         add_css_class: "flat",
                                         set_hexpand: true,
-                                        #[watch]
-                                        set_sensitive: model.trash_count > 0,
                                         set_popover: Some(&trash_popover),
+
+                                        #[wrap(Some)]
+                                        set_child = &gtk::Box {
+                                            set_orientation: gtk::Orientation::Horizontal,
+                                            set_spacing: 6,
+                                            set_halign: gtk::Align::Center,
+
+                                            gtk::Image {
+                                                set_icon_name: Some("user-trash-symbolic"),
+                                                set_pixel_size: 13,
+                                                set_opacity: 0.65,
+                                            },
+                                            gtk::Label {
+                                                #[watch]
+                                                set_label: &format!("Trash ({})", model.trash_count),
+                                                add_css_class: "inspector-stat-label",
+                                            },
+                                        },
                                     },
                                 },
                             },
 
-                            // Inner Paned: Center Workspace (Primary + Split View) + Right Inspector
+                            // Inner Paned: Center Literary Canvas + Right Inspector
                             #[wrap(Some)]
                             set_end_child = &gtk::Paned {
                                 set_orientation: gtk::Orientation::Horizontal,
-                                set_position: 780,
+                                set_position: 810,
                                 set_resize_end_child: false,
                                 set_shrink_end_child: false,
                                 set_hexpand: true,
                                 set_vexpand: true,
 
-                                // COLUMN 2: Center Panel (with Optional Split View Reference Pane!)
+                                // COLUMN 2: Center Literary Canvas (with Optional Split View Reference Pane)
                                 #[wrap(Some)]
                                 set_start_child = &gtk::Paned {
                                     set_orientation: gtk::Orientation::Horizontal,
-                                    set_position: 430,
+                                    set_position: 450,
                                     set_hexpand: true,
                                     set_vexpand: true,
 
-                                    // Left Half of Center: Primary Fiction / Scrivenings Editor
                                     #[wrap(Some)]
                                     set_start_child = &gtk::Box {
                                         set_orientation: gtk::Orientation::Vertical,
                                         set_hexpand: true,
                                         set_vexpand: true,
+                                        add_css_class: "center-canvas",
 
-                                        // State A: Welcome Screen (No Vault Loaded)
+                                        // State A: Welcome Screen
                                         adw::StatusPage {
                                             #[watch]
                                             set_visible: model.center_state() == CenterState::Welcome,
                                             set_vexpand: true,
                                             set_icon_name: Some("accessories-text-editor-symbolic"),
-                                            set_title: "Selamat Datang di Loom",
-                                            set_description: Some(
-                                                "Ruang tulis novel berbasis Markdown (Local-First) untuk Linux.\nBuka folder proyek .md yang sudah ada atau buat struktur Vault baru."
-                                            ),
+                                            #[watch]
+                                            set_title: model.locale.tr("Mulai Menulis di Loom", "Welcome to Loom"),
+                                            #[watch]
+                                            set_description: Some(model.locale.tr(
+                                                "Studio penulisan novel berbasis berkas Markdown lokal.\nBuka folder proyek yang ada atau buat Vault baru.",
+                                                "Local-first Markdown novel & worldbuilding studio.\nOpen an existing project folder or create a new Vault.",
+                                            )),
 
                                             #[wrap(Some)]
                                             set_child = &gtk::Box {
@@ -1860,14 +2102,16 @@ impl SimpleComponent for App {
                                                     set_halign: gtk::Align::Center,
 
                                                     gtk::Button {
-                                                        set_label: "Buka Folder Vault...",
+                                                        #[watch]
+                                                        set_label: model.locale.tr("Buka Folder Vault…", "Open Vault Folder…"),
                                                         add_css_class: "suggested-action",
                                                         add_css_class: "pill",
                                                         connect_clicked => AppMsg::RequestOpenVaultDialog,
                                                     },
 
                                                     gtk::Button {
-                                                        set_label: "Buat Vault Baru...",
+                                                        #[watch]
+                                                        set_label: model.locale.tr("Buat Vault Baru…", "Create New Vault…"),
                                                         add_css_class: "pill",
                                                         connect_clicked => AppMsg::RequestInitVaultDialog,
                                                     },
@@ -1876,7 +2120,8 @@ impl SimpleComponent for App {
                                                 gtk::Button {
                                                     #[watch]
                                                     set_visible: model.sample_vault_path.is_some(),
-                                                    set_label: "Buka Contoh Novel (Sample Vault)",
+                                                    #[watch]
+                                                    set_label: model.locale.tr("Buka Contoh Novel (Lautan Kabut Utara)", "Open Sample Novel"),
                                                     add_css_class: "flat",
                                                     set_halign: gtk::Align::Center,
                                                     connect_clicked => AppMsg::OpenSampleVault,
@@ -1890,13 +2135,16 @@ impl SimpleComponent for App {
                                             set_visible: model.center_state() == CenterState::EmptyVault,
                                             set_vexpand: true,
                                             set_icon_name: Some("document-edit-symbolic"),
-                                            set_title: "Pilih Adegan, Catatan, atau Judul Bab",
-                                            set_description: Some(
-                                                "Klik berkas .md di Binder untuk mengedit adegan tunggal, atau klik judul Bab (📖) untuk membuka Continuous Mode (Scrivenings)."
-                                            ),
+                                            #[watch]
+                                            set_title: model.locale.tr("Pilih Adegan atau Bab", "Select a Scene or Chapter"),
+                                            #[watch]
+                                            set_description: Some(model.locale.tr(
+                                                "Pilih berkas di panel kiri untuk mulai menulis, atau klik nama bab untuk membuka mode Scrivenings.",
+                                                "Choose a file from the left Binder to start writing, or click a chapter header for Scrivenings mode.",
+                                            )),
                                         },
 
-                                        // State C: Active Single-Scene / Lore Note Editor + Interactive YAML Properties Table
+                                        // State C: Single-Scene / Lore Note Editor + Whisper-Quiet Properties Strip
                                         gtk::Box {
                                             #[watch]
                                             set_visible: model.center_state() == CenterState::Editor,
@@ -1914,7 +2162,7 @@ impl SimpleComponent for App {
                                             },
                                         },
 
-                                        // State D: Continuous Mode (Scrivenings) Multi-Scene Chapter View
+                                        // State D: Continuous Mode (Scrivenings)
                                         gtk::ScrolledWindow {
                                             #[watch]
                                             set_visible: model.center_state() == CenterState::Scrivenings,
@@ -1923,7 +2171,7 @@ impl SimpleComponent for App {
                                             set_child: Some(scrivenings_container),
                                         },
 
-                                        // State E: Interactive Corkboard Index-Card Board
+                                        // State E: Tactile Corkboard
                                         #[local_ref]
                                         corkboard_container -> gtk::Box {
                                             #[watch]
@@ -1931,7 +2179,7 @@ impl SimpleComponent for App {
                                         },
                                     },
 
-                                    // Right Half of Center: Split View Reference Sheet Pane
+                                    // Split View Reference Sheet Pane
                                     #[wrap(Some)]
                                     set_end_child = &gtk::Box {
                                         #[watch]
@@ -1944,27 +2192,31 @@ impl SimpleComponent for App {
 
                                         gtk::Box {
                                             set_orientation: gtk::Orientation::Horizontal,
-                                            set_spacing: 6,
+                                            set_spacing: 8,
                                             add_css_class: "split-view-header",
+
+                                            gtk::Image {
+                                                set_icon_name: Some("user-bookmarks-symbolic"),
+                                                set_pixel_size: 13,
+                                                set_opacity: 0.60,
+                                            },
 
                                             gtk::Label {
                                                 #[watch]
-                                                set_label: &format!(
-                                                    "📑 Referensi: {}",
-                                                    if model.split_title.is_empty() {
-                                                        "Pilih Catatan..."
-                                                    } else {
-                                                        model.split_title.as_str()
-                                                    }
-                                                ),
+                                                set_label: if model.split_title.is_empty() {
+                                                    model.locale.tr("Referensi", "Reference")
+                                                } else {
+                                                    model.split_title.as_str()
+                                                },
                                                 set_hexpand: true,
                                                 set_halign: gtk::Align::Start,
                                                 set_ellipsize: gtk::pango::EllipsizeMode::End,
-                                                add_css_class: "heading",
+                                                add_css_class: "binder-project-title",
                                             },
 
                                             gtk::MenuButton {
-                                                set_label: "Pilih Berkas",
+                                                #[watch]
+                                                set_label: model.locale.tr("Ganti", "Switch"),
                                                 add_css_class: "flat",
                                                 set_popover: Some(&split_picker_pop),
                                             },
@@ -1972,6 +2224,7 @@ impl SimpleComponent for App {
                                             gtk::Button {
                                                 set_icon_name: "window-close-symbolic",
                                                 add_css_class: "flat",
+                                                add_css_class: "compact-icon-btn",
                                                 set_tooltip_text: Some("Tutup Split View"),
                                                 connect_clicked => AppMsg::CloseSplitView,
                                             },
@@ -1985,32 +2238,49 @@ impl SimpleComponent for App {
                                     },
                                 },
 
-                                // COLUMN 3: Right Sidebar — Interactive Inspector, Backlinks, Snapshots & Goals
+                                // COLUMN 3: Right Sidebar — Clean 3-Tab Inspector (`Catatan` | `Tautan` | `Target`)
                                 #[wrap(Some)]
                                 set_end_child = &gtk::Box {
                                     #[watch]
                                     set_visible: model.show_inspector,
                                     set_orientation: gtk::Orientation::Vertical,
-                                    set_width_request: 290,
+                                    set_width_request: 280,
                                     add_css_class: "inspector-sidebar",
 
+                                    // Segmented 3-Tab Switcher
                                     gtk::Box {
                                         set_orientation: gtk::Orientation::Horizontal,
-                                        set_margin_top: 12,
-                                        set_margin_bottom: 8,
-                                        set_margin_start: 14,
-                                        set_margin_end: 14,
+                                        set_homogeneous: true,
+                                        add_css_class: "linked",
+                                        add_css_class: "inspector-header",
 
-                                        gtk::Label {
-                                            set_label: "INSPEKTUR & KONTEKS",
-                                            set_hexpand: true,
-                                            set_halign: gtk::Align::Start,
-                                            add_css_class: "section-heading",
+                                        gtk::Button {
+                                            #[watch]
+                                            set_label: model.locale.tr("Catatan", "Notes"),
+                                            #[watch]
+                                            set_class_active: ("studio-segment-active", model.inspector_tab == InspectorTab::Notes),
+                                            connect_clicked => AppMsg::SetInspectorTab(InspectorTab::Notes),
                                         },
-                                    },
 
-                                    gtk::Separator {
-                                        set_orientation: gtk::Orientation::Horizontal,
+                                        gtk::Button {
+                                            #[watch]
+                                            set_label: &if model.backlink_count > 0 {
+                                                format!("{} ({})", model.locale.tr("Tautan", "Links"), model.backlink_count)
+                                            } else {
+                                                model.locale.tr("Tautan", "Links").to_string()
+                                            },
+                                            #[watch]
+                                            set_class_active: ("studio-segment-active", model.inspector_tab == InspectorTab::Links),
+                                            connect_clicked => AppMsg::SetInspectorTab(InspectorTab::Links),
+                                        },
+
+                                        gtk::Button {
+                                            #[watch]
+                                            set_label: model.locale.tr("Target", "Goals"),
+                                            #[watch]
+                                            set_class_active: ("studio-segment-active", model.inspector_tab == InspectorTab::Goals),
+                                            connect_clicked => AppMsg::SetInspectorTab(InspectorTab::Goals),
+                                        },
                                     },
 
                                     gtk::ScrolledWindow {
@@ -2019,59 +2289,66 @@ impl SimpleComponent for App {
 
                                         gtk::Box {
                                             set_orientation: gtk::Orientation::Vertical,
-                                            set_spacing: 12,
-                                            set_margin_top: 12,
+                                            set_spacing: 10,
+                                            set_margin_top: 4,
                                             set_margin_bottom: 18,
                                             set_margin_start: 12,
                                             set_margin_end: 12,
 
-                                            // 1. Document Header & Editable Status / POV / Tags Card
+                                            // === TAB 1: NOTES, METADATA & SYNOPSIS ===
                                             gtk::Box {
+                                                #[watch]
+                                                set_visible: model.inspector_tab == InspectorTab::Notes,
                                                 set_orientation: gtk::Orientation::Vertical,
-                                                set_spacing: 6,
-                                                add_css_class: "inspector-card",
+                                                set_spacing: 10,
+                                                add_css_class: "inspector-section",
 
                                                 gtk::Label {
                                                     #[watch]
-                                                    set_label: if model.active_file.is_some() {
-                                                        model.active_title.as_str()
-                                                    } else {
-                                                        "Belum ada berkas aktif"
-                                                    },
-                                                    set_halign: gtk::Align::Start,
-                                                    set_wrap: true,
-                                                    add_css_class: "heading",
-                                                },
-
-                                                gtk::Label {
+                                                    set_visible: model.active_file.is_none(),
                                                     #[watch]
-                                                    set_visible: model.active_file.is_some(),
-                                                    #[watch]
-                                                    set_label: &model.active_rel_path,
+                                                    set_label: model.locale.tr(
+                                                        "Pilih adegan atau catatan untuk melihat metadata.",
+                                                        "Select a scene or note to view its metadata.",
+                                                    ),
                                                     set_halign: gtk::Align::Start,
                                                     set_wrap: true,
                                                     add_css_class: "inspector-stat-label",
                                                 },
 
-                                                gtk::Label {
-                                                    #[watch]
-                                                    set_visible: !model.active_tags_line.is_empty(),
-                                                    #[watch]
-                                                    set_label: &model.active_tags_line,
-                                                    set_halign: gtk::Align::Start,
-                                                    set_wrap: true,
-                                                },
-
+                                                // Active Document Metadata Card
                                                 gtk::Box {
                                                     #[watch]
                                                     set_visible: model.active_file.is_some(),
                                                     set_orientation: gtk::Orientation::Vertical,
-                                                    set_spacing: 4,
-                                                    set_margin_top: 4,
+                                                    set_spacing: 6,
+                                                    add_css_class: "inspector-card",
 
                                                     gtk::Label {
-                                                        set_label: "Status Draf",
+                                                        #[watch]
+                                                        set_label: &model.active_title,
                                                         set_halign: gtk::Align::Start,
+                                                        set_wrap: true,
+                                                        add_css_class: "binder-project-title",
+                                                    },
+
+                                                    gtk::Label {
+                                                        #[watch]
+                                                        set_visible: !model.active_group.is_empty(),
+                                                        #[watch]
+                                                        set_label: &humanize_group_name(&model.active_group),
+                                                        #[watch]
+                                                        set_tooltip_text: Some(&model.active_rel_path),
+                                                        set_halign: gtk::Align::Start,
+                                                        set_ellipsize: gtk::pango::EllipsizeMode::End,
+                                                        add_css_class: "word-pill",
+                                                    },
+
+                                                    gtk::Label {
+                                                        #[watch]
+                                                        set_label: model.locale.tr("Status", "Status"),
+                                                        set_halign: gtk::Align::Start,
+                                                        set_margin_top: 4,
                                                         add_css_class: "inspector-stat-label",
                                                     },
 
@@ -2079,7 +2356,8 @@ impl SimpleComponent for App {
                                                     status_dropdown -> gtk::DropDown {},
 
                                                     gtk::Label {
-                                                        set_label: "Sudut Pandang (POV)",
+                                                        #[watch]
+                                                        set_label: model.locale.tr("Sudut Pandang (POV)", "Point of View (POV)"),
                                                         set_halign: gtk::Align::Start,
                                                         set_margin_top: 4,
                                                         add_css_class: "inspector-stat-label",
@@ -2088,254 +2366,293 @@ impl SimpleComponent for App {
                                                     #[local_ref]
                                                     pov_entry -> gtk::Entry {},
                                                 },
-                                            },
 
-                                            // 2. Backlinks (Tautan Balik `[[WikiLinks]]`) Card
-                                            gtk::Box {
-                                                #[watch]
-                                                set_visible: model.active_file.is_some(),
-                                                set_orientation: gtk::Orientation::Vertical,
-                                                set_spacing: 6,
-                                                add_css_class: "inspector-card",
-
-                                                gtk::Label {
+                                                // Synopsis Card
+                                                gtk::Box {
                                                     #[watch]
-                                                    set_label: &format!("BACKLINKS / DISEBUTKAN DI ({})", model.backlink_count),
-                                                    set_halign: gtk::Align::Start,
-                                                    add_css_class: "section-heading",
-                                                },
-
-                                                gtk::Label {
-                                                    #[watch]
-                                                    set_visible: model.backlink_count == 0,
-                                                    set_label: "Belum ada tautan [[WikiLink]] yang merujuk ke berkas ini.",
-                                                    set_halign: gtk::Align::Start,
-                                                    set_wrap: true,
-                                                    add_css_class: "inspector-stat-label",
-                                                },
-
-                                                #[local_ref]
-                                                backlinks_box -> gtk::Box {
+                                                    set_visible: model.active_file.is_some(),
                                                     set_orientation: gtk::Orientation::Vertical,
-                                                    set_spacing: 4,
-                                                },
-                                            },
+                                                    set_spacing: 6,
+                                                    add_css_class: "inspector-card",
 
-                                            // 3. Interactive Editable Synopsis Card
-                                            gtk::Box {
-                                                #[watch]
-                                                set_visible: model.active_file.is_some(),
-                                                set_orientation: gtk::Orientation::Vertical,
-                                                set_spacing: 6,
-                                                add_css_class: "inspector-card",
-
-                                                gtk::Label {
-                                                    set_label: "SINOPSIS ADEGAN",
-                                                    set_halign: gtk::Align::Start,
-                                                    add_css_class: "section-heading",
-                                                },
-
-                                                #[local_ref]
-                                                synopsis_view -> gtk::TextView {},
-                                            },
-
-                                            // 4. Interactive Author Notes Card
-                                            gtk::Box {
-                                                #[watch]
-                                                set_visible: model.active_file.is_some(),
-                                                set_orientation: gtk::Orientation::Vertical,
-                                                set_spacing: 6,
-                                                add_css_class: "inspector-card",
-
-                                                gtk::Label {
-                                                    set_label: "CATATAN PENULIS (TIDAK DICETAK)",
-                                                    set_halign: gtk::Align::Start,
-                                                    add_css_class: "section-heading",
-                                                },
-
-                                                #[local_ref]
-                                                notes_view -> gtk::TextView {},
-                                            },
-
-                                            // 5. Active Document Word Count Card
-                                            gtk::Box {
-                                                set_orientation: gtk::Orientation::Vertical,
-                                                set_spacing: 8,
-                                                add_css_class: "inspector-card",
-
-                                                gtk::Label {
-                                                    set_label: "STATISTIK BERKAS AKTIF",
-                                                    set_halign: gtk::Align::Start,
-                                                    add_css_class: "section-heading",
-                                                },
-
-                                                gtk::Box {
-                                                    set_orientation: gtk::Orientation::Horizontal,
-                                                    set_spacing: 16,
-                                                    set_homogeneous: true,
-
-                                                    gtk::Box {
-                                                        set_orientation: gtk::Orientation::Vertical,
-                                                        gtk::Label {
-                                                            #[watch]
-                                                            set_label: &format!("{}", model.active_stats.words),
-                                                            set_halign: gtk::Align::Start,
-                                                            add_css_class: "inspector-stat-value",
-                                                        },
-                                                        gtk::Label {
-                                                            set_label: "Kata",
-                                                            set_halign: gtk::Align::Start,
-                                                            add_css_class: "inspector-stat-label",
-                                                        },
-                                                    },
-
-                                                    gtk::Box {
-                                                        set_orientation: gtk::Orientation::Vertical,
-                                                        gtk::Label {
-                                                            #[watch]
-                                                            set_label: &format!("{}", model.active_stats.paragraphs),
-                                                            set_halign: gtk::Align::Start,
-                                                            add_css_class: "inspector-stat-value",
-                                                        },
-                                                        gtk::Label {
-                                                            set_label: "Paragraf",
-                                                            set_halign: gtk::Align::Start,
-                                                            add_css_class: "inspector-stat-label",
-                                                        },
-                                                    },
-                                                },
-
-                                                gtk::Box {
-                                                    set_orientation: gtk::Orientation::Horizontal,
-                                                    set_spacing: 16,
-                                                    set_homogeneous: true,
-
-                                                    gtk::Box {
-                                                        set_orientation: gtk::Orientation::Vertical,
-                                                        gtk::Label {
-                                                            #[watch]
-                                                            set_label: &format!("{}", model.active_stats.chars),
-                                                            set_halign: gtk::Align::Start,
-                                                            add_css_class: "inspector-stat-value",
-                                                        },
-                                                        gtk::Label {
-                                                            set_label: "Karakter",
-                                                            set_halign: gtk::Align::Start,
-                                                            add_css_class: "inspector-stat-label",
-                                                        },
-                                                    },
-
-                                                    gtk::Box {
-                                                        set_orientation: gtk::Orientation::Vertical,
-                                                        gtk::Label {
-                                                            #[watch]
-                                                            set_label: &format!("~{} mnt", model.active_stats.reading_minutes),
-                                                            set_halign: gtk::Align::Start,
-                                                            add_css_class: "inspector-stat-value",
-                                                        },
-                                                        gtk::Label {
-                                                            set_label: "Estimasi Baca",
-                                                            set_halign: gtk::Align::Start,
-                                                            add_css_class: "inspector-stat-label",
-                                                        },
-                                                    },
-                                                },
-                                            },
-
-                                            // 6. Daily Writing Goal & Manuscript Progress Card
-                                            gtk::Box {
-                                                #[watch]
-                                                set_visible: model.vault.is_some(),
-                                                set_orientation: gtk::Orientation::Vertical,
-                                                set_spacing: 8,
-                                                add_css_class: "inspector-card",
-
-                                                gtk::Box {
-                                                    set_orientation: gtk::Orientation::Horizontal,
                                                     gtk::Label {
-                                                        set_label: "TARGET HARIAN & NASKAH",
-                                                        set_hexpand: true,
+                                                        #[watch]
+                                                        set_label: model.locale.tr("SINOPSIS", "SYNOPSIS"),
                                                         set_halign: gtk::Align::Start,
                                                         add_css_class: "section-heading",
                                                     },
-                                                    gtk::MenuButton {
-                                                        set_icon_name: "emblem-system-symbolic",
-                                                        add_css_class: "flat",
-                                                        set_tooltip_text: Some("Atur Target Kata Harian & Novel"),
-                                                        set_popover: Some(&targets_popover),
-                                                    },
+
+                                                    #[local_ref]
+                                                    synopsis_view -> gtk::TextView {},
                                                 },
 
-                                                gtk::Label {
-                                                    #[watch]
-                                                    set_label: &format!(
-                                                        "Hari Ini: {} / {} kata",
-                                                        model.daily_progress().words_today,
-                                                        model.daily_progress().daily_goal
-                                                    ),
-                                                    set_halign: gtk::Align::Start,
-                                                },
-
-                                                gtk::ProgressBar {
-                                                    #[watch]
-                                                    set_fraction: model.daily_progress().fraction,
-                                                },
-
-                                                gtk::Label {
-                                                    #[watch]
-                                                    set_label: &format!(
-                                                        "Total Novel: {} / {} kata",
-                                                        model.manuscript_total_words(),
-                                                        model.manuscript_goal_words()
-                                                    ),
-                                                    set_halign: gtk::Align::Start,
-                                                    set_margin_top: 4,
-                                                },
-
-                                                gtk::ProgressBar {
-                                                    #[watch]
-                                                    set_fraction: model.manuscript_goal_fraction(),
-                                                },
-                                            },
-
-                                            // 7. Local Snapshots History Card
-                                            gtk::Box {
-                                                #[watch]
-                                                set_visible: model.active_file.is_some(),
-                                                set_orientation: gtk::Orientation::Vertical,
-                                                set_spacing: 8,
-                                                add_css_class: "inspector-card",
-
+                                                // Author Notes Card
                                                 gtk::Box {
-                                                    set_orientation: gtk::Orientation::Horizontal,
+                                                    #[watch]
+                                                    set_visible: model.active_file.is_some(),
+                                                    set_orientation: gtk::Orientation::Vertical,
+                                                    set_spacing: 6,
+                                                    add_css_class: "inspector-card",
+
                                                     gtk::Label {
-                                                        set_label: "SNAPSHOT LOKAL",
-                                                        set_hexpand: true,
+                                                        #[watch]
+                                                        set_label: model.locale.tr("CATATAN PENULIS", "AUTHOR NOTES"),
                                                         set_halign: gtk::Align::Start,
                                                         add_css_class: "section-heading",
                                                     },
+
+                                                    #[local_ref]
+                                                    notes_view -> gtk::TextView {},
+                                                },
+
+                                                // Subtle 1-Line Document Stats + Quiet Move-to-Trash Action
+                                                gtk::Box {
+                                                    #[watch]
+                                                    set_visible: model.active_file.is_some(),
+                                                    set_orientation: gtk::Orientation::Vertical,
+                                                    set_spacing: 6,
+                                                    set_margin_top: 2,
+
+                                                    gtk::Label {
+                                                        #[watch]
+                                                        set_label: &format!(
+                                                            "{} {}  ·  {} {}  ·  ~{} {}",
+                                                            format_count(model.active_stats.words, model.locale),
+                                                            model.locale.tr("kata", "words"),
+                                                            model.active_stats.paragraphs,
+                                                            model.locale.tr("paragraf", "paragraphs"),
+                                                            model.active_stats.reading_minutes,
+                                                            model.locale.tr("mnt baca", "min read"),
+                                                        ),
+                                                        set_halign: gtk::Align::Start,
+                                                        add_css_class: "inspector-stat-inline",
+                                                    },
+
                                                     gtk::Button {
-                                                        set_label: "+ Ambil",
                                                         add_css_class: "flat",
-                                                        set_tooltip_text: Some("Simpan snapshot cepat (Ctrl+Shift+S)"),
-                                                        connect_clicked => AppMsg::TakeSnapshot(None),
-                                                    },
-                                                },
+                                                        add_css_class: "subtle-trash-btn",
+                                                        set_halign: gtk::Align::Start,
+                                                        connect_clicked => AppMsg::MoveActiveToTrash,
 
-                                                #[local_ref]
-                                                snapshots_box -> gtk::Box {
-                                                    set_orientation: gtk::Orientation::Vertical,
-                                                    set_spacing: 4,
+                                                        #[wrap(Some)]
+                                                        set_child = &gtk::Box {
+                                                            set_orientation: gtk::Orientation::Horizontal,
+                                                            set_spacing: 6,
+                                                            gtk::Image {
+                                                                set_icon_name: Some("user-trash-symbolic"),
+                                                                set_pixel_size: 13,
+                                                            },
+                                                            gtk::Label {
+                                                                #[watch]
+                                                                set_label: model.locale.tr("Pindahkan ke Trash", "Move to Trash"),
+                                                            },
+                                                        },
+                                                    },
                                                 },
                                             },
 
-                                            // 8. Soft-Delete to `.loom/trash/`
-                                            gtk::Button {
+                                            // === TAB 2: BACKLINKS & TAGS ===
+                                            gtk::Box {
                                                 #[watch]
-                                                set_visible: model.active_file.is_some(),
-                                                set_label: "🗑 Pindahkan Berkas ke Trash",
-                                                add_css_class: "destructive-action",
-                                                connect_clicked => AppMsg::MoveActiveToTrash,
+                                                set_visible: model.inspector_tab == InspectorTab::Links,
+                                                set_orientation: gtk::Orientation::Vertical,
+                                                set_spacing: 10,
+                                                add_css_class: "inspector-section",
+
+                                                gtk::Box {
+                                                    #[watch]
+                                                    set_visible: !model.active_tags_line.is_empty(),
+                                                    set_orientation: gtk::Orientation::Vertical,
+                                                    set_spacing: 6,
+                                                    add_css_class: "inspector-card",
+
+                                                    gtk::Label {
+                                                        #[watch]
+                                                        set_label: model.locale.tr("TAG DOKUMEN", "DOCUMENT TAGS"),
+                                                        set_halign: gtk::Align::Start,
+                                                        add_css_class: "section-heading",
+                                                    },
+
+                                                    gtk::Label {
+                                                        #[watch]
+                                                        set_label: &model.active_tags_line,
+                                                        set_halign: gtk::Align::Start,
+                                                        set_wrap: true,
+                                                        add_css_class: "tag-chip",
+                                                    },
+                                                },
+
+                                                gtk::Box {
+                                                    set_orientation: gtk::Orientation::Vertical,
+                                                    set_spacing: 6,
+                                                    add_css_class: "inspector-card",
+
+                                                    gtk::Label {
+                                                        #[watch]
+                                                        set_label: &format!(
+                                                            "{} ({})",
+                                                            model.locale.tr("TAUTAN BALIK", "BACKLINKS"),
+                                                            model.backlink_count
+                                                        ),
+                                                        set_halign: gtk::Align::Start,
+                                                        add_css_class: "section-heading",
+                                                    },
+
+                                                    gtk::Label {
+                                                        #[watch]
+                                                        set_visible: model.backlink_count == 0,
+                                                        #[watch]
+                                                        set_label: model.locale.tr(
+                                                            "Belum ada [[WikiLink]] dari berkas lain yang merujuk ke catatan ini.",
+                                                            "No incoming [[WikiLinks]] reference this document yet.",
+                                                        ),
+                                                        set_halign: gtk::Align::Start,
+                                                        set_wrap: true,
+                                                        add_css_class: "inspector-stat-label",
+                                                    },
+
+                                                    #[local_ref]
+                                                    backlinks_box -> gtk::Box {
+                                                        set_orientation: gtk::Orientation::Vertical,
+                                                        set_spacing: 4,
+                                                    },
+                                                },
+                                            },
+
+                                            // === TAB 3: WRITING GOALS & VERSION SNAPSHOTS ===
+                                            gtk::Box {
+                                                #[watch]
+                                                set_visible: model.inspector_tab == InspectorTab::Goals,
+                                                set_orientation: gtk::Orientation::Vertical,
+                                                set_spacing: 10,
+                                                add_css_class: "inspector-section",
+
+                                                // Writing Targets Card
+                                                gtk::Box {
+                                                    #[watch]
+                                                    set_visible: model.vault.is_some(),
+                                                    set_orientation: gtk::Orientation::Vertical,
+                                                    set_spacing: 8,
+                                                    add_css_class: "inspector-card",
+
+                                                    gtk::Box {
+                                                        set_orientation: gtk::Orientation::Horizontal,
+                                                        gtk::Label {
+                                                            #[watch]
+                                                            set_label: model.locale.tr("TARGET MENULIS", "WRITING GOALS"),
+                                                            set_hexpand: true,
+                                                            set_halign: gtk::Align::Start,
+                                                            add_css_class: "section-heading",
+                                                        },
+                                                        gtk::MenuButton {
+                                                            set_icon_name: "emblem-system-symbolic",
+                                                            add_css_class: "flat",
+                                                            add_css_class: "compact-icon-btn",
+                                                            set_tooltip_text: Some("Atur target kata harian & novel"),
+                                                            set_popover: Some(&targets_popover),
+                                                        },
+                                                    },
+
+                                                    gtk::Box {
+                                                        set_orientation: gtk::Orientation::Horizontal,
+                                                        gtk::Label {
+                                                            #[watch]
+                                                            set_label: model.locale.tr("Hari Ini", "Today"),
+                                                            set_hexpand: true,
+                                                            set_halign: gtk::Align::Start,
+                                                            add_css_class: "inspector-stat-label",
+                                                        },
+                                                        gtk::Label {
+                                                            #[watch]
+                                                            set_label: &format!(
+                                                                "{} / {}",
+                                                                format_count(model.daily_progress().words_today, model.locale),
+                                                                format_count(model.daily_progress().daily_goal, model.locale)
+                                                            ),
+                                                            add_css_class: "inspector-stat-inline",
+                                                        },
+                                                    },
+
+                                                    gtk::ProgressBar {
+                                                        #[watch]
+                                                        set_fraction: model.daily_progress().fraction,
+                                                    },
+
+                                                    gtk::Box {
+                                                        set_orientation: gtk::Orientation::Horizontal,
+                                                        set_margin_top: 4,
+                                                        gtk::Label {
+                                                            #[watch]
+                                                            set_label: model.locale.tr("Total Naskah", "Manuscript"),
+                                                            set_hexpand: true,
+                                                            set_halign: gtk::Align::Start,
+                                                            add_css_class: "inspector-stat-label",
+                                                        },
+                                                        gtk::Label {
+                                                            #[watch]
+                                                            set_label: &format!(
+                                                                "{} / {}",
+                                                                format_count(model.manuscript_total_words(), model.locale),
+                                                                format_count(model.manuscript_goal_words(), model.locale)
+                                                            ),
+                                                            add_css_class: "inspector-stat-inline",
+                                                        },
+                                                    },
+
+                                                    gtk::ProgressBar {
+                                                        #[watch]
+                                                        set_fraction: model.manuscript_goal_fraction(),
+                                                    },
+                                                },
+
+                                                // Version Snapshots Card
+                                                gtk::Box {
+                                                    #[watch]
+                                                    set_visible: model.active_file.is_some(),
+                                                    set_orientation: gtk::Orientation::Vertical,
+                                                    set_spacing: 8,
+                                                    add_css_class: "inspector-card",
+
+                                                    gtk::Box {
+                                                        set_orientation: gtk::Orientation::Horizontal,
+                                                        set_spacing: 4,
+
+                                                        gtk::Label {
+                                                            #[watch]
+                                                            set_label: model.locale.tr("SNAPSHOT VERSI", "SNAPSHOTS"),
+                                                            set_hexpand: true,
+                                                            set_halign: gtk::Align::Start,
+                                                            add_css_class: "section-heading",
+                                                        },
+
+                                                        gtk::MenuButton {
+                                                            #[watch]
+                                                            set_label: model.locale.tr("+ Simpan", "+ Save"),
+                                                            add_css_class: "flat",
+                                                            set_tooltip_text: Some("Simpan snapshot versi adegan (Ctrl+Shift+S)"),
+                                                            set_popover: Some(&snapshot_popover),
+                                                        },
+                                                    },
+
+                                                    gtk::Label {
+                                                        #[watch]
+                                                        set_visible: model.snapshot_count == 0,
+                                                        #[watch]
+                                                        set_label: model.locale.tr(
+                                                            "Belum ada snapshot tersimpan untuk adegan ini.",
+                                                            "No saved snapshots for this scene yet.",
+                                                        ),
+                                                        set_halign: gtk::Align::Start,
+                                                        set_wrap: true,
+                                                        add_css_class: "inspector-stat-label",
+                                                    },
+
+                                                    #[local_ref]
+                                                    snapshots_box -> gtk::Box {
+                                                        set_orientation: gtk::Orientation::Vertical,
+                                                        set_spacing: 4,
+                                                    },
+                                                },
                                             },
                                         },
                                     },
@@ -2343,10 +2660,12 @@ impl SimpleComponent for App {
                             },
                         },
 
-                        // === Bottom Real-Time Status Bar ===
+                        // === Whisper-Quiet Literary Footer Status Bar (Hidden in Zen Mode) ===
                         gtk::Box {
+                            #[watch]
+                            set_visible: !model.distraction_free && model.vault.is_some(),
                             set_orientation: gtk::Orientation::Horizontal,
-                            set_spacing: 14,
+                            set_spacing: 10,
                             add_css_class: "loom-statusbar",
 
                             gtk::Label {
@@ -2358,14 +2677,24 @@ impl SimpleComponent for App {
 
                             gtk::Label {
                                 #[watch]
-                                set_label: &format!(
-                                    "{}{}{}{}",
-                                    if model.live_preview { "[LivePreview] " } else { "[Source] " },
-                                    if model.focus_mode { "[Focus] " } else { "" },
-                                    if model.typewriter_mode { "[Typewriter] " } else { "" },
-                                    if model.smart_typography { "[SmartTypo]" } else { "" }
-                                ),
-                                add_css_class: "statusbar-metric",
+                                set_visible: !model.live_preview,
+                                set_label: "Source",
+                                add_css_class: "statusbar-pill",
+                            },
+
+                            gtk::Label {
+                                #[watch]
+                                set_visible: model.focus_mode,
+                                #[watch]
+                                set_label: model.locale.tr("Fokus", "Focus"),
+                                add_css_class: "statusbar-pill",
+                            },
+
+                            gtk::Label {
+                                #[watch]
+                                set_visible: model.typewriter_mode,
+                                set_label: "Typewriter",
+                                add_css_class: "statusbar-pill",
                             },
 
                             gtk::Label {
@@ -2377,9 +2706,11 @@ impl SimpleComponent for App {
                                 set_visible: model.active_file.is_some(),
                                 #[watch]
                                 set_label: &format!(
-                                    "Adegan: {} kata  •  {} karakter",
-                                    model.active_stats.words,
-                                    model.active_stats.chars
+                                    "{} {}  ·  ~{} {}",
+                                    format_count(model.active_stats.words, model.locale),
+                                    model.locale.tr("kata", "words"),
+                                    model.active_stats.reading_minutes,
+                                    model.locale.tr("mnt", "min"),
                                 ),
                                 add_css_class: "statusbar-metric",
                             },
@@ -2389,10 +2720,12 @@ impl SimpleComponent for App {
                                 set_visible: model.vault.is_some(),
                                 #[watch]
                                 set_label: &format!(
-                                    "Hari ini: {}/{}  •  Novel: {} kata",
-                                    model.daily_progress().words_today,
-                                    model.daily_progress().daily_goal,
-                                    model.manuscript_total_words()
+                                    "{} {}/{}  ·  {} {}",
+                                    model.locale.tr("Hari ini", "Today"),
+                                    format_count(model.daily_progress().words_today, model.locale),
+                                    format_count(model.daily_progress().daily_goal, model.locale),
+                                    model.locale.tr("Naskah", "Book"),
+                                    format_count(model.manuscript_total_words(), model.locale),
                                 ),
                                 add_css_class: "statusbar-metric",
                             },
@@ -2572,8 +2905,6 @@ impl SimpleComponent for App {
             )
         };
 
-        let writing_modes_popover = build_writing_modes_popover(&sender);
-        let typography_popover = build_typography_popover(&sender);
         let snapshot_popover = build_snapshot_popover(&sender);
         let targets_popover = build_targets_popover(&sender);
 
@@ -2637,6 +2968,7 @@ impl SimpleComponent for App {
             split_revision: 0,
             active_file: None,
             active_title: String::new(),
+            active_group: String::new(),
             active_rel_path: String::new(),
             active_section: None,
             active_status: None,
@@ -2646,7 +2978,9 @@ impl SimpleComponent for App {
             active_tags_line: String::new(),
             active_stats: TextStats::default(),
             backlink_count: 0,
+            snapshot_count: 0,
             trash_count: 0,
+            inspector_tab: InspectorTab::Notes,
             is_dirty: false,
             edit_revision: 0,
             show_binder: true,
@@ -2794,6 +3128,7 @@ impl SimpleComponent for App {
                         self.start_vault_watcher(&sender);
                         self.active_file = None;
                         self.active_title.clear();
+                        self.active_group.clear();
                         self.active_rel_path.clear();
                         self.active_section = None;
                         self.active_status = None;
@@ -2803,6 +3138,7 @@ impl SimpleComponent for App {
                         self.active_tags_line.clear();
                         self.active_stats = TextStats::default();
                         self.backlink_count = 0;
+                        self.snapshot_count = 0;
                         self.is_dirty = false;
 
                         self.rebuild_binder_lists(&sender);
@@ -3091,7 +3427,8 @@ impl SimpleComponent for App {
                     self.active_pov = fm.pov.filter(|s| !s.trim().is_empty());
                     self.active_synopsis = fm.synopsis.filter(|s| !s.trim().is_empty());
                     self.active_notes = fm.notes.filter(|s| !s.trim().is_empty());
-                    self.frontmatter_bar.sync_properties(&pairs, &sender);
+                    self.frontmatter_bar
+                        .sync_properties(&pairs, self.active_section, &sender);
                     self.inspector_controls.sync_from_metadata(
                         self.active_status,
                         self.active_pov.as_deref(),
@@ -3274,8 +3611,10 @@ impl SimpleComponent for App {
                         self.scrivenings.clear();
                         self.scrivenings_chapter = None;
                         self.active_file = None;
+                        self.active_group.clear();
                         self.active_stats = TextStats::default();
                         self.backlink_count = 0;
+                        self.snapshot_count = 0;
                         self.rebuild_binder_lists(&sender);
                         self.backlinks_items.guard().clear();
                         self.snapshots_items.guard().clear();
@@ -3613,6 +3952,20 @@ impl SimpleComponent for App {
                     "UI language switched to English",
                 );
                 self.notify_toast(msg);
+            }
+
+            AppMsg::ShowEditorView => {
+                if self.show_corkboard {
+                    self.flush_all_pending_saves(&sender);
+                    self.show_corkboard = false;
+                    if self.scrivenings_chapter.is_none() && self.active_file.is_some() {
+                        self.editor.grab_editor_focus();
+                    }
+                }
+            }
+
+            AppMsg::SetInspectorTab(tab) => {
+                self.inspector_tab = tab;
             }
         }
     }

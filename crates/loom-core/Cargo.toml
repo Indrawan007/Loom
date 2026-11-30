@@ -1,0 +1,32 @@
+[package]
+name = "loom-core"
+description = "Core vault, Markdown frontmatter, SQLite WikiLinks indexer, file watcher, and manuscript compiler engine for Loom"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+license = "MIT"
+
+[features]
+default = []
+# Optional Typst typesetting pipeline flag (per PRD Section 3.2).
+# When `typst` is available on PATH or enabled, `.typ` print layouts compile via Typst,
+# with automatic pure-Rust PDF 1.7 book fallback so export works out-of-the-box anywhere.
+typst-pdf = []
+
+[dependencies]
+docx-rs.workspace = true
+epub-builder.workspace = true
+notify.workspace = true
+pulldown-cmark.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+serde_yml.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+tracing.workspace = true
+ulid.workspace = true
+
+[dev-dependencies]
+tempfile = "3.13"

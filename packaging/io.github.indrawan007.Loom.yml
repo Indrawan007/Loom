@@ -1,0 +1,35 @@
+app-id: io.github.indrawan007.Loom
+runtime: org.gnome.Platform
+runtime-version: "47"
+sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: loom
+
+finish-args:
+  # Native Wayland with X11 fallback
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  - --device=dri
+  # File access is mediated cleanly via GTK4 FileDialog / xdg-desktop-portal;
+  # home read/write allows background file watching (notify) inside opened Vault folders.
+  - --filesystem=home
+
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin
+  env:
+    CARGO_HOME: /run/build/loom/cargo
+
+modules:
+  - name: loom
+    buildsystem: simple
+    build-commands:
+      - cargo build --release --locked -p loom-app
+      - install -Dm755 target/release/loom /app/bin/loom
+      - install -Dm644 packaging/io.github.indrawan007.Loom.desktop /app/share/applications/io.github.indrawan007.Loom.desktop
+      - install -Dm644 packaging/io.github.indrawan007.Loom.metainfo.xml /app/share/metainfo/io.github.indrawan007.Loom.metainfo.xml
+      - install -Dm644 packaging/io.github.indrawan007.Loom.svg /app/share/icons/hicolor/scalable/apps/io.github.indrawan007.Loom.svg
+    sources:
+      - type: dir
+        path: ..

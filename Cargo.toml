@@ -1,0 +1,32 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/loom-core",
+    "crates/loom-app",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+authors = ["Loom Contributors"]
+repository = "https://github.com/Indrawan007/Loom"
+
+[workspace.dependencies]
+docx-rs = { version = "=0.4.19", default-features = false }
+epub-builder = { version = "0.7", default-features = false, features = ["zip-library"] }
+loom-core = { path = "crates/loom-core" }
+notify = "7.0"
+pulldown-cmark = "0.12"
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_yml = "0.0.12"
+thiserror = "2.0"
+toml = "0.8"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+ulid = { version = "1.1", features = ["serde"] }
+
+# Linux Native GUI Stack (GTK4 + Libadwaita + Relm4 + GtkSourceView 5)
+relm4 = { version = "0.9.1", features = ["libadwaita", "gnome_45", "macros"] }
+sourceview5 = "0.9"

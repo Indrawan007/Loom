@@ -1,0 +1,256 @@
+/* Loom — Native GNOME HIG + Literary Typography Stylesheet (GTK4 CSS) */
+
+.binder-sidebar {
+    background-color: @sidebar_bg_color;
+    border-right: 1px solid @borders;
+}
+
+.inspector-sidebar {
+    background-color: @sidebar_bg_color;
+    border-left: 1px solid @borders;
+}
+
+.split-view-pane {
+    border-left: 1px solid @borders;
+    background-color: @window_bg_color;
+}
+
+.split-view-header {
+    padding: 6px 12px;
+    border-bottom: 1px solid @borders;
+    background-color: alpha(@headerbar_bg_color, 0.75);
+}
+
+.frontmatter-props-bar {
+    background-color: alpha(@card_bg_color, 0.72);
+    border-radius: 10px;
+    padding: 8px 12px;
+    border: 1px solid alpha(@borders, 0.6);
+}
+
+.frontmatter-prop-row {
+    padding: 2px 0;
+}
+
+.frontmatter-prop-key {
+    font-size: 12px;
+    font-weight: 600;
+    opacity: 0.78;
+}
+
+.section-heading {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.6px;
+    opacity: 0.72;
+}
+
+.group-heading {
+    font-size: 11px;
+    font-weight: 600;
+    opacity: 0.72;
+    margin-top: 4px;
+    margin-bottom: 2px;
+    padding-left: 4px;
+}
+
+.chapter-header-btn {
+    border-radius: 6px;
+    padding: 3px 6px;
+    margin-top: 4px;
+}
+
+.binder-row-btn {
+    border-radius: 6px;
+    padding: 5px 8px;
+}
+
+.binder-row-active {
+    background-color: alpha(@accent_bg_color, 0.18);
+    color: @accent_color;
+    font-weight: 600;
+}
+
+.word-pill {
+    font-size: 11px;
+    opacity: 0.65;
+    font-feature-settings: "tnum";
+}
+
+/* Scene editorial status dots */
+.status-dot {
+    font-size: 10px;
+}
+
+.status-todo {
+    color: #9a9996;
+}
+
+.status-draft {
+    color: #e5a50a;
+}
+
+.status-revised {
+    color: #3584e4;
+}
+
+.status-final {
+    color: #2ec27e;
+}
+
+/* Corkboard index-card board */
+.corkboard-toolbar {
+    background-color: alpha(@card_bg_color, 0.80);
+    border-radius: 10px;
+    padding: 8px 14px;
+    border: 1px solid alpha(@borders, 0.65);
+}
+
+.corkboard-card {
+    background-color: @card_bg_color;
+    border-radius: 12px;
+    padding: 12px 14px;
+    border: 1px solid alpha(@borders, 0.75);
+    border-top: 4px solid alpha(@borders, 0.85);
+    box-shadow: 0 2px 6px alpha(#000000, 0.06);
+}
+
+.corkboard-card-active {
+    border-color: @accent_color;
+}
+
+.corkboard-status-todo {
+    border-top: 4px solid #9a9996;
+}
+
+.corkboard-status-draft {
+    border-top: 4px solid #e5a50a;
+}
+
+.corkboard-status-revised {
+    border-top: 4px solid #3584e4;
+}
+
+.corkboard-status-final {
+    border-top: 4px solid #2ec27e;
+}
+
+.corkboard-card-title {
+    font-size: 14px;
+    font-weight: 700;
+}
+
+.corkboard-synopsis,
+textview.corkboard-synopsis text {
+    border-radius: 6px;
+    padding: 6px;
+    font-size: 12.5px;
+    background-color: alpha(@view_bg_color, 0.65);
+}
+
+.corkboard-drop-active {
+    border: 2px dashed @accent_color;
+    background-color: alpha(@accent_bg_color, 0.14);
+}
+
+/* Center literary editor & Continuous Mode (Scrivenings) */
+.loom-editor-view {
+    font-size: 15pt;
+}
+
+.scrivenings-banner {
+    background-color: alpha(@accent_bg_color, 0.10);
+    border-radius: 10px;
+    padding: 10px 14px;
+    border: 1px solid alpha(@borders, 0.65);
+}
+
+.scrivenings-divider {
+    padding: 4px 8px;
+    border-radius: 6px;
+    background-color: alpha(@card_bg_color, 0.55);
+}
+
+.scrivenings-scene-title {
+    font-size: 12px;
+    font-weight: 700;
+    opacity: 0.80;
+}
+
+.loom-statusbar {
+    border-top: 1px solid @borders;
+    background-color: @headerbar_bg_color;
+    padding: 4px 12px;
+    font-size: 12px;
+}
+
+.statusbar-metric {
+    font-feature-settings: "tnum";
+    opacity: 0.85;
+}
+
+.inspector-card {
+    background-color: @card_bg_color;
+    border-radius: 10px;
+    padding: 10px 12px;
+    border: 1px solid alpha(@borders, 0.6);
+}
+
+.inspector-editor-box {
+    border-radius: 6px;
+    padding: 6px;
+    border: 1px solid alpha(@borders, 0.75);
+    background-color: @view_bg_color;
+    font-size: 13px;
+}
+
+.snapshot-row {
+    padding: 4px 2px;
+    border-bottom: 1px solid alpha(@borders, 0.35);
+}
+
+.inspector-stat-value {
+    font-size: 18px;
+    font-weight: 700;
+    font-feature-settings: "tnum";
+}
+
+.inspector-stat-label {
+    font-size: 11px;
+    opacity: 0.68;
+}
+
+/* Sepia / Warm Paper reading & writing mode */
+window.theme-sepia,
+window.theme-sepia .loom-statusbar,
+window.theme-sepia .split-view-pane {
+    background-color: #f4ecd8;
+    color: #3b3228;
+}
+
+window.theme-sepia .binder-sidebar,
+window.theme-sepia .inspector-sidebar,
+window.theme-sepia .split-view-header {
+    background-color: #ebe1c8;
+    color: #3b3228;
+}
+
+window.theme-sepia .loom-editor-view,
+window.theme-sepia textview.loom-editor-view text,
+window.theme-sepia .inspector-editor-box,
+window.theme-sepia textview.inspector-editor-box text,
+window.theme-sepia .corkboard-synopsis,
+window.theme-sepia textview.corkboard-synopsis text {
+    background-color: #fbf6e9;
+    color: #2f261d;
+}
+
+window.theme-sepia .inspector-card,
+window.theme-sepia .frontmatter-props-bar,
+window.theme-sepia .scrivenings-banner,
+window.theme-sepia .scrivenings-divider,
+window.theme-sepia .corkboard-toolbar,
+window.theme-sepia .corkboard-card {
+    background-color: #f8f1df;
+    color: #3b3228;
+}

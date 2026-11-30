@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: ["main", "arena/**"]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check-and-test:
+    name: Build, Test & Validate Packaging (Ubuntu 24.04 Native GTK4)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux GTK4 / Libadwaita / GtkSourceView5 / Desktop validators
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            pkg-config \
+            desktop-file-utils \
+            appstream \
+            libgtk-4-dev \
+            libadwaita-1-dev \
+            libgtksourceview-5-dev
+
+      - name: Install stable Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run loom-core unit & export integration tests
+        run: cargo test -p loom-core --all-targets
+
+      - name: Build entire workspace (loom-core + loom-app)
+        run: cargo build --workspace --all-targets
+
+      - name: Validate Freedesktop & AppStream metadata
+        run: |
+          desktop-file-validate packaging/io.github.indrawan007.Loom.desktop
+          appstreamcli validate --no-net packaging/io.github.indrawan007.Loom.metainfo.xml

@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.indrawan007.Loom</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later AND MIT</project_license>
+  <name>Loom</name>
+  <summary>Local-first Markdown novel &amp; worldbuilding studio for Linux</summary>
+  <summary xml:lang="id">Studio penulisan novel &amp; worldbuilding berbasis Markdown untuk Linux</summary>
+
+  <developer id="io.github.indrawan007">
+    <name>Loom Contributors</name>
+  </developer>
+
+  <description>
+    <p>
+      Loom combines structured long-form manuscript tools (The Binder, Chapters &amp; Scenes,
+      Continuous Scrivenings mode, interactive Corkboard index cards, Snapshots, and one-click
+      book export to EPUB, PDF, DOCX, and Markdown) with networked worldbuilding ([[WikiLinks]],
+      Hover Previews, Backlinks, and interactive YAML Frontmatter properties).
+    </p>
+    <p xml:lang="id">
+      Loom menggabungkan manajemen naskah fiksi panjang (The Binder, Bab &amp; Adegan,
+      mode Scrivenings, papan kartu Corkboard interaktif, Snapshot lokal, serta kompilasi
+      buku sekali klik ke EPUB, PDF, DOCX, dan Markdown) dengan manajemen dunia cerita
+      berjejaring ([[WikiLinks]], Hover Preview, Backlinks, dan tabel properti YAML Frontmatter).
+    </p>
+  </description>
+
+  <launchable type="desktop-id">io.github.indrawan007.Loom.desktop</launchable>
+  <url type="homepage">https://github.com/Indrawan007/Loom</url>
+  <url type="bugtracker">https://github.com/Indrawan007/Loom/issues</url>
+
+  <branding>
+    <color type="primary" scheme_preference="light">#ebe1c8</color>
+    <color type="primary" scheme_preference="dark">#2c261f</color>
+  </branding>
+
+  <content_rating type="oars-1.1" />
+
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+  <recommends>
+    <control>keyboard</control>
+    <control>pointing</control>
+  </recommends>
+
+  <releases>
+    <release version="0.1.0" date="2026-11-30">
+      <description>
+        <p>Initial public release covering Binder, Scrivenings, WikiLinks &amp; SQLite indexing, Corkboard, and multi-format Book Compiler (EPUB, PDF, DOCX, Markdown, Typst).</p>
+      </description>
+    </release>
+  </releases>
+</component>

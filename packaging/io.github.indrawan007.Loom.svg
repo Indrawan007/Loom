@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#3c5a78" />
+      <stop offset="100%" stop-color="#22364a" />
+    </linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fcf8ed" />
+      <stop offset="100%" stop-color="#ede2c8" />
+    </linearGradient>
+  </defs>
+  <rect x="12" y="12" width="104" height="104" rx="24" fill="url(#bg)" />
+  <!-- Open book pages -->
+  <path d="M28 34 C44 30, 56 33, 64 39 L64 95 C56 89, 44 86, 28 90 Z" fill="url(#paper)" />
+  <path d="M100 34 C84 30, 72 33, 64 39 L64 95 C72 89, 84 86, 100 90 Z" fill="url(#paper)" />
+  <line x1="64" y1="38" x2="64" y2="95" stroke="#b9ab8e" stroke-width="2" />
+  <!-- Woven thread / prose lines -->
+  <line x1="35" y1="48" x2="57" y2="50" stroke="#6b5d47" stroke-width="2.5" stroke-linecap="round" />
+  <line x1="35" y1="58" x2="57" y2="60" stroke="#6b5d47" stroke-width="2.5" stroke-linecap="round" />
+  <line x1="35" y1="68" x2="53" y2="70" stroke="#6b5d47" stroke-width="2.5" stroke-linecap="round" />
+  <line x1="71" y1="50" x2="93" y2="48" stroke="#3584e4" stroke-width="2.5" stroke-linecap="round" />
+  <line x1="71" y1="60" x2="93" y2="58" stroke="#6b5d47" stroke-width="2.5" stroke-linecap="round" />
+  <line x1="71" y1="70" x2="89" y2="68" stroke="#6b5d47" stroke-width="2.5" stroke-linecap="round" />
+  <!-- Gold bookmark nib -->
+  <polygon points="82,26 92,26 92,46 87,41 82,46" fill="#e5a50a" />
+</svg>

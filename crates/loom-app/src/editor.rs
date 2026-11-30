@@ -259,24 +259,13 @@ fn link_and_tag_colors(is_dark: bool) -> (gdk::RGBA, gdk::RGBA) {
     }
 }
 
+#[derive(Default)]
 struct AutocompleteState {
     is_open: bool,
     open_char_offset: usize,
     cursor_char_offset: usize,
     candidates: Vec<WikiLinkCandidate>,
     selected_idx: usize,
-}
-
-impl Default for AutocompleteState {
-    fn default() -> Self {
-        Self {
-            is_open: false,
-            open_char_offset: 0,
-            cursor_char_offset: 0,
-            candidates: Vec::new(),
-            selected_idx: 0,
-        }
-    }
 }
 
 /// Encapsulates `GtkSourceView 5` configured for Markdown fiction writing:
@@ -630,7 +619,7 @@ impl MarkdownEditor {
                         {
                             mutating_internal.set(true);
                             let mut end_it = buf.iter_at_mark(&buf.get_insert());
-                            let mut start_it = end_it.clone();
+                            let mut start_it = end_it;
                             start_it.backward_chars(rep.delete_chars_before_cursor as i32);
 
                             buf.begin_user_action();

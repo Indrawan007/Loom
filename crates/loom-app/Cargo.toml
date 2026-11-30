@@ -16,5 +16,4 @@ path = "src/main.rs"
 loom-core.workspace = true
 relm4.workspace = true
 sourceview5.workspace = true
-tracing.workspace = true
 tracing-subscriber.workspace = true

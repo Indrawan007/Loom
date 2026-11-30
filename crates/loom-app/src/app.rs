@@ -869,6 +869,8 @@ impl App {
     }
 
     fn rebuild_snapshots_list(&mut self) {
+        let current_text = self.active_document_live_text().unwrap_or_default();
+
         let mut guard = self.snapshots_items.guard();
         guard.clear();
 
@@ -876,7 +878,6 @@ impl App {
             return;
         };
 
-        let current_text = self.active_document_live_text().unwrap_or_default();
         let doc_key = vault
             .entry_by_path(active_path)
             .map(|e| e.stable_key())
@@ -912,7 +913,7 @@ impl App {
         let active = self.active_file.as_deref();
 
         {
-            let mut ms_guard = self.manuscript_items.guard();
+            let ms_guard = self.manuscript_items.guard();
             for idx in 0..ms_guard.len() {
                 if let Some(item) = ms_guard.get(idx) {
                     let should_active = active == Some(item.path.as_path());
@@ -924,7 +925,7 @@ impl App {
         }
 
         {
-            let mut wb_guard = self.worldbuilding_items.guard();
+            let wb_guard = self.worldbuilding_items.guard();
             for idx in 0..wb_guard.len() {
                 if let Some(item) = wb_guard.get(idx) {
                     let should_active = active == Some(item.path.as_path());
@@ -945,7 +946,7 @@ impl App {
         let status = entry.status;
 
         {
-            let mut ms_guard = self.manuscript_items.guard();
+            let ms_guard = self.manuscript_items.guard();
             for idx in 0..ms_guard.len() {
                 if let Some(item) = ms_guard.get(idx) {
                     if item.path == target_path {
@@ -964,7 +965,7 @@ impl App {
         }
 
         {
-            let mut wb_guard = self.worldbuilding_items.guard();
+            let wb_guard = self.worldbuilding_items.guard();
             for idx in 0..wb_guard.len() {
                 if let Some(item) = wb_guard.get(idx) {
                     if item.path == target_path {
@@ -2582,7 +2583,7 @@ impl SimpleComponent for App {
             scroller.set_hscrollbar_policy(gtk::PolicyType::Never);
             scroller.set_min_content_width(260);
             scroller.set_min_content_height(180);
-            let trash_widget = trash_items.widget();
+            let trash_widget: &gtk::Box = trash_items.widget();
             trash_widget.set_orientation(gtk::Orientation::Vertical);
             trash_widget.set_margin_top(8);
             trash_widget.set_margin_bottom(8);

@@ -3613,7 +3613,8 @@ impl SimpleComponent for App {
                                                         set_orientation: gtk::Orientation::Horizontal,
                                                         gtk::Label {
                                                             #[watch]
-                                                            set_label: model.locale.tr("Hari Ini", "Today"),
+                                                            set_label: model.locale.tr("Penambahan teramati hari ini", "Observed additions today"),
+                                                            set_tooltip_text: Some("Jumlah kenaikan total naskah yang teramati, bukan jumlah tepat semua kata yang diketik."),
                                                             set_hexpand: true,
                                                             set_halign: gtk::Align::Start,
                                                             add_css_class: "inspector-stat-label",
@@ -4416,8 +4417,7 @@ impl SimpleComponent for App {
                     }
                     let chapter_display = self.chapter_display(&chapter_group);
                     self.scrivenings.load_chapter(
-                        &chapter_group,
-                        &chapter_display,
+                        (&chapter_group, &chapter_display),
                         &scenes,
                         &contents,
                         prefs,
@@ -4917,7 +4917,6 @@ impl SimpleComponent for App {
 
             AppMsg::ConfirmTrashChapter(chapter) => {
                 let count = self.vault.as_ref().map(|v| v.scenes_in_chapter(&chapter).len()).unwrap_or(0);
-                if count == 0 { return; }
                 let title = format!("Hapus bab ‘{}’?", self.chapter_display(&chapter));
                 let description = format!("{count} adegan akan dipindahkan ke Trash dan dapat dipulihkan satu per satu. Berkas lain di folder tidak dihapus.");
                 confirm_trash(&self.main_window, &title, &description, "Pindahkan ke Trash", AppMsg::TrashChapter(chapter), &sender);

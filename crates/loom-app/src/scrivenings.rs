@@ -56,14 +56,14 @@ impl ScriveningsChapterView {
 
     pub fn load_chapter(
         &mut self,
-        chapter_name: &str,
-        chapter_display: &str,
+        chapter: (&str, &str),
         scenes: &[&VaultEntry],
         contents: &[String],
         prefs: EditorPrefs,
         vault_index: Option<VaultIndex>,
         sender: &ComponentSender<App>,
     ) {
+        let (chapter_name, chapter_display) = chapter;
         self.clear();
         self.chapter_name = chapter_name.to_string();
 

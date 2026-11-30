@@ -445,6 +445,35 @@ impl Vault {
         Ok(record)
     }
 
+    /// Moves a chapter's indexed scenes to Trash. Other files in the folder are untouched.
+    /// Each scene can be restored separately; chapter ordering and title stay in the config.
+    pub fn move_chapter_to_trash(&mut self, chapter: &str) -> Result<Vec<TrashRecord>> {
+        let scenes: Vec<_> = self.scenes_in_chapter(chapter).iter()
+            .map(|e| (e.path.clone(), e.display_title.clone())).collect();
+        if scenes.is_empty() {
+            return Err(LoomError::InvalidVaultPath(self.root.join("Manuscript").join(chapter)));
+        }
+        let mut records: Vec<TrashRecord> = Vec::new();
+        for (path, title) in scenes {
+            match move_file_to_trash(&self.root, &path, &title) {
+                Ok(record) => records.push(record),
+                Err(err) => {
+                    for record in records.iter().rev() {
+                        if let Err(restore_err) = restore_trashed_file(&self.root, &record.id) {
+                            let _ = self.reload();
+                            return Err(restore_err);
+                        }
+                    }
+                    let _ = self.reload();
+                    return Err(err);
+                }
+            }
+        }
+        self.reload()?;
+        let _ = self.daily_tracker.save(&self.root);
+        Ok(records)
+    }
+
     /// Lists soft-deleted entries inside `.loom/trash/`.
     pub fn list_trash(&self) -> Result<Vec<TrashRecord>> {
         list_trashed_files(&self.root)
@@ -830,6 +859,28 @@ fn unique_markdown_path(folder: &Path, stem: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn trash_chapter_restores_scenes_and_preserves_title_and_order() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut vault = Vault::init_new(dir.path(), "Test").expect("init");
+        let chapter = vault.manuscript_chapters()[0].clone();
+        vault.rename_chapter(&chapter, "Judul baru").expect("rename");
+        vault.create_scene(Some(&chapter), "Kedua").expect("second scene");
+        let original: Vec<_> = vault.scenes_in_chapter(&chapter).iter().map(|e| e.path.clone()).collect();
+        let other = vault.root.join("Manuscript").join(&chapter).join("notes.txt");
+        fs::write(&other, "keep me").expect("other file");
+        let records = vault.move_chapter_to_trash(&chapter).expect("trash chapter");
+        assert_eq!(records.len(), 2);
+        assert!(vault.scenes_in_chapter(&chapter).is_empty());
+        assert!(other.exists());
+        assert!(original.iter().all(|path| !path.exists()));
+        let mut reopened = Vault::open(dir.path()).expect("reopen");
+        for record in records.iter().rev() { reopened.restore_from_trash(&record.id).expect("restore"); }
+        assert_eq!(reopened.scenes_in_chapter(&chapter).iter().map(|e| e.path.clone()).collect::<Vec<_>>(), original);
+        assert_eq!(reopened.config.binder.chapter_titles.get(&chapter).map(String::as_str), Some("Judul baru"));
+        assert!(reopened.list_trash().unwrap().is_empty());
+    }
 
     #[test]
     fn renamed_chapter_persists_without_moving_scenes() {

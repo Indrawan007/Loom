@@ -124,6 +124,10 @@ pub enum AppMsg {
     MoveManuscriptOffset { path: PathBuf, offset: isize },
     /// Soft-deletes the active document into `.loom/trash/`.
     MoveActiveToTrash,
+    ConfirmTrashEntry(PathBuf),
+    ConfirmTrashChapter(String),
+    TrashEntry(PathBuf),
+    TrashChapter(String),
     /// Restores a soft-deleted document from `.loom/trash/`.
     RestoreFromTrash(String),
     /// Captures a local Snapshot of the active document (`Ctrl+Shift+S` or Inspector button).
@@ -830,6 +834,36 @@ impl App {
         }
     }
 
+    fn after_trash(&mut self, paths: &[PathBuf], sender: &ComponentSender<Self>) {
+        let affects_active = self.active_file.as_ref().is_some_and(|p| paths.contains(p));
+        let affects_scrivenings = self.scrivenings_chapter.as_ref().is_some_and(|chapter| {
+            self.vault.as_ref().is_some_and(|v| {
+                let folder = v.root.join("Manuscript").join(chapter);
+                paths.iter().any(|p| p.starts_with(&folder))
+            })
+        });
+        if self.split_file.as_ref().is_some_and(|p| paths.contains(p)) {
+            self.split_file = None;
+            self.split_dirty = false;
+            self.show_split_view = false;
+        }
+        if affects_active || affects_scrivenings {
+            self.scrivenings.clear();
+            self.scrivenings_chapter = None;
+            self.active_file = None;
+            self.active_group.clear();
+            self.active_title.clear();
+            self.active_stats = TextStats::default();
+            self.backlink_count = 0;
+            self.snapshot_count = 0;
+            self.backlinks_items.guard().clear();
+            self.snapshots_items.guard().clear();
+        }
+        self.rebuild_binder_lists(sender);
+        self.quick_switcher.populate_results(self.vault.as_ref(), "", sender);
+        self.refresh_corkboard_if_open(sender);
+    }
+
     fn rebuild_binder_lists(&mut self, sender: &ComponentSender<Self>) {
         let active = self.active_file.as_deref();
 
@@ -1313,6 +1347,48 @@ fn popdown_parent_popover(widget: &impl IsA<gtk::Widget>) {
     {
         pop.popdown();
     }
+}
+
+fn confirm_trash(window: &adw::ApplicationWindow, title: &str, description: &str, message: AppMsg, sender: &ComponentSender<App>) {
+    let dialog = gtk::Window::builder().title(title).transient_for(window).modal(true).default_width(380).build();
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    content.set_margin_top(18);
+    content.set_margin_bottom(18);
+    content.set_margin_start(18);
+    content.set_margin_end(18);
+    let label = gtk::Label::new(Some(description));
+    label.set_wrap(true);
+    label.set_halign(gtk::Align::Start);
+    content.append(&label);
+    let actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    actions.set_halign(gtk::Align::End);
+    let cancel = gtk::Button::with_label("Batal");
+    let weak = dialog.downgrade();
+    cancel.connect_clicked(move |_| { if let Some(dialog) = weak.upgrade() { dialog.close(); } });
+    let delete = gtk::Button::with_label("Pindahkan ke Trash");
+    delete.add_css_class("destructive-action");
+    let weak = dialog.downgrade();
+    let tx = sender.input_sender().clone();
+    delete.connect_clicked(move |_| {
+        let _ = tx.send(message.clone());
+        if let Some(dialog) = weak.upgrade() { dialog.close(); }
+    });
+    let keys = gtk::EventControllerKey::new();
+    let weak = dialog.downgrade();
+    keys.connect_key_pressed(move |_, key, _, _| {
+        if key == gtk::gdk::Key::Escape {
+            if let Some(dialog) = weak.upgrade() { dialog.close(); }
+            return glib::Propagation::Stop;
+        }
+        glib::Propagation::Proceed
+    });
+    dialog.add_controller(keys);
+    actions.append(&cancel);
+    actions.append(&delete);
+    content.append(&actions);
+    dialog.set_child(Some(&content));
+    dialog.present();
+    cancel.grab_focus();
 }
 
 fn build_lore_popover<F>(on_submit: F) -> gtk::Popover
@@ -3744,6 +3820,8 @@ impl SimpleComponent for App {
                 }
                 BinderOutput::OpenChapterCorkboard(group) => AppMsg::OpenChapterCorkboard(group),
                 BinderOutput::AddScene(group) => AppMsg::RequestSceneInChapter(group),
+                BinderOutput::DeleteScene(path) => AppMsg::ConfirmTrashEntry(path),
+                BinderOutput::DeleteChapter(group) => AppMsg::ConfirmTrashChapter(group),
                 BinderOutput::ReorderEntry { dragged, target } => {
                     AppMsg::ReorderManuscript { dragged, target }
                 }
@@ -3761,6 +3839,8 @@ impl SimpleComponent for App {
                 }
                 BinderOutput::OpenChapterCorkboard(group) => AppMsg::OpenChapterCorkboard(group),
                 BinderOutput::AddScene(group) => AppMsg::RequestSceneInChapter(group),
+                BinderOutput::DeleteScene(path) => AppMsg::ConfirmTrashEntry(path),
+                BinderOutput::DeleteChapter(group) => AppMsg::ConfirmTrashChapter(group),
                 BinderOutput::ReorderEntry { dragged, target } => {
                     AppMsg::ReorderManuscript { dragged, target }
                 }
@@ -4738,33 +4818,55 @@ impl SimpleComponent for App {
             }
 
             AppMsg::MoveActiveToTrash => {
-                self.flush_all_pending_saves(&sender);
-                self.mark_internal_write();
-                let Some(target) = self.active_file.clone() else {
-                    return;
-                };
-                let res = if let Some(vault) = &mut self.vault {
-                    vault.move_entry_to_trash(&target)
-                } else {
-                    return;
-                };
+                if let Some(path) = self.active_file.clone() {
+                    sender.input(AppMsg::ConfirmTrashEntry(path));
+                }
+            }
 
-                match res {
+            AppMsg::ConfirmTrashEntry(path) => {
+                let Some(entry) = self.vault.as_ref().and_then(|v| v.entry_by_path(&path)) else { return; };
+                let title = format!("Pindahkan ‘{}’ ke Trash?", entry.display_title);
+                confirm_trash(&self.main_window, &title,
+                    "Berkas dapat dipulihkan melalui Trash di bagian bawah Binder.",
+                    AppMsg::TrashEntry(path), &sender);
+            }
+
+            AppMsg::ConfirmTrashChapter(chapter) => {
+                let count = self.vault.as_ref().map(|v| v.scenes_in_chapter(&chapter).len()).unwrap_or(0);
+                if count == 0 { return; }
+                let title = format!("Hapus bab ‘{}’?", self.chapter_display(&chapter));
+                let description = format!("{count} adegan akan dipindahkan ke Trash dan dapat dipulihkan satu per satu. Berkas lain di folder tidak dihapus.");
+                confirm_trash(&self.main_window, &title, &description, AppMsg::TrashChapter(chapter), &sender);
+            }
+
+            AppMsg::TrashEntry(target) => {
+                if !self.flush_all_pending_saves(&sender) { return; }
+                self.mark_internal_write();
+                let Some(vault) = &mut self.vault else { return; };
+                if vault.entry_by_path(&target).is_none() { return; }
+                match vault.move_entry_to_trash(&target) {
                     Ok(rec) => {
-                        self.scrivenings.clear();
-                        self.scrivenings_chapter = None;
-                        self.active_file = None;
-                        self.active_group.clear();
-                        self.active_stats = TextStats::default();
-                        self.backlink_count = 0;
-                        self.snapshot_count = 0;
-                        self.rebuild_binder_lists(&sender);
-                        self.backlinks_items.guard().clear();
-                        self.snapshots_items.guard().clear();
+                        self.after_trash(&[target], &sender);
                         self.notify_toast(&format!("Dipindahkan ke Trash: {}", rec.title));
                     }
+                    Err(err) => self.notify_toast(&format!("Gagal memindahkan ke Trash: {err}")),
+                }
+            }
+
+            AppMsg::TrashChapter(chapter) => {
+                if !self.flush_all_pending_saves(&sender) { return; }
+                self.mark_internal_write();
+                let Some(vault) = &mut self.vault else { return; };
+                let paths: Vec<PathBuf> = vault.scenes_in_chapter(&chapter).iter().map(|e| e.path.clone()).collect();
+                match vault.move_chapter_to_trash(&chapter) {
+                    Ok(_) => {
+                        self.after_trash(&paths, &sender);
+                        self.notify_toast(self.locale.tr("Bab dipindahkan ke Trash", "Chapter moved to Trash"));
+                    }
                     Err(err) => {
-                        self.notify_toast(&format!("Gagal memindahkan ke Trash: {err}"));
+                        let missing: Vec<_> = paths.into_iter().filter(|path| !path.exists()).collect();
+                        self.after_trash(&missing, &sender);
+                        self.notify_toast(&format!("Gagal memindahkan bab ke Trash: {err}"));
                     }
                 }
             }

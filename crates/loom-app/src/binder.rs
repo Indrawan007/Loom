@@ -32,6 +32,8 @@ pub enum BinderItemMsg {
     ChapterHeaderClicked,
     ChapterCorkboardClicked,
     AddSceneClicked,
+    DeleteChapterClicked,
+    DeleteSceneClicked,
     MoveUpClicked,
     MoveDownClicked,
     DroppedOntoMe(PathBuf),
@@ -43,6 +45,8 @@ pub enum BinderOutput {
     OpenChapterScrivenings(String),
     OpenChapterCorkboard(String),
     AddScene(String),
+    DeleteChapter(String),
+    DeleteScene(PathBuf),
     ReorderEntry { dragged: PathBuf, target: PathBuf },
     MoveByOffset { path: PathBuf, offset: isize },
 }
@@ -115,6 +119,15 @@ impl FactoryComponent for BinderItem {
                     set_valign: gtk::Align::Center,
                     set_tooltip_text: Some("Tambah adegan ke bab ini"),
                     connect_clicked => BinderItemMsg::AddSceneClicked,
+                },
+
+                gtk::Button {
+                    set_icon_name: "user-trash-symbolic",
+                    add_css_class: "flat",
+                    add_css_class: "compact-icon-btn",
+                    set_valign: gtk::Align::Center,
+                    set_tooltip_text: Some("Hapus bab (pindahkan semua adegan ke Trash)"),
+                    connect_clicked => BinderItemMsg::DeleteChapterClicked,
                 },
 
                 gtk::Button {
@@ -218,6 +231,17 @@ impl FactoryComponent for BinderItem {
                 gtk::Button {
                     #[watch]
                     set_visible: self.is_active && self.is_manuscript,
+                    set_icon_name: "user-trash-symbolic",
+                    add_css_class: "flat",
+                    add_css_class: "compact-icon-btn",
+                    set_valign: gtk::Align::Center,
+                    set_tooltip_text: Some("Hapus adegan (pindahkan ke Trash)"),
+                    connect_clicked => BinderItemMsg::DeleteSceneClicked,
+                },
+
+                gtk::Button {
+                    #[watch]
+                    set_visible: self.is_active && self.is_manuscript,
                     set_icon_name: "go-up-symbolic",
                     add_css_class: "flat",
                     add_css_class: "compact-icon-btn",
@@ -274,6 +298,12 @@ impl FactoryComponent for BinderItem {
             }
             BinderItemMsg::ChapterHeaderClicked => {
                 let _ = sender.output(BinderOutput::OpenChapterScrivenings(self.group.clone()));
+            }
+            BinderItemMsg::DeleteChapterClicked => {
+                let _ = sender.output(BinderOutput::DeleteChapter(self.group.clone()));
+            }
+            BinderItemMsg::DeleteSceneClicked => {
+                let _ = sender.output(BinderOutput::DeleteScene(self.path.clone()));
             }
             BinderItemMsg::AddSceneClicked => {
                 let _ = sender.output(BinderOutput::AddScene(self.group.clone()));

@@ -57,6 +57,8 @@ pub fn move_file_to_trash(
         source,
     })?;
 
+    // Read the manifest before moving anything so a malformed manifest cannot orphan a file.
+    let mut manifest = load_manifest(&dir)?;
     let rel_path = file_path
         .strip_prefix(vault_root)
         .unwrap_or(file_path)
@@ -92,9 +94,14 @@ pub fn move_file_to_trash(
         stored_file_name,
     };
 
-    let mut manifest = load_manifest(&dir)?;
     manifest.items.insert(0, record.clone());
-    save_manifest(&dir, &manifest)?;
+    if let Err(err) = save_manifest(&dir, &manifest) {
+        // Best effort rollback: never silently leave a file outside the manifest.
+        if let Err(source) = fs::rename(&dest, file_path) {
+            return Err(LoomError::Io { path: dest, source });
+        }
+        return Err(err);
+    }
 
     Ok(record)
 }

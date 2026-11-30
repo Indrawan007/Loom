@@ -4540,7 +4540,7 @@ impl SimpleComponent for App {
 
             AppMsg::AutoSaveTick(scheduled_rev) => {
                 if self.is_dirty && self.edit_revision == scheduled_rev {
-                    if !self.flush_all_pending_saves(&sender) { return; }
+                    self.flush_all_pending_saves(&sender);
                 }
             }
 

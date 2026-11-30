@@ -115,6 +115,20 @@ mod tests {
     }
 
     #[test]
+    fn conditional_write_respects_cooperative_lock() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("scene.md");
+        write_atomic(&path, "original").unwrap();
+        let lock_path = dir.path().join(".scene.md.loom-lock");
+        let lock = fs::OpenOptions::new().write(true).create(true).truncate(false).open(lock_path).unwrap();
+        FileExt::try_lock_exclusive(&lock).unwrap();
+        assert!(write_if_unchanged(&path, "original", "local").is_err());
+        assert_eq!(read_text_file(&path).unwrap(), "original");
+        FileExt::unlock(&lock).unwrap();
+        assert!(write_if_unchanged(&path, "original", "local").unwrap());
+    }
+
+    #[test]
     fn atomic_write_creates_and_overwrites_cleanly() {
         let dir = tempfile::tempdir().expect("tempdir");
         let scene_path = dir.path().join("Manuscript/Bab-01/adegan-01.md");

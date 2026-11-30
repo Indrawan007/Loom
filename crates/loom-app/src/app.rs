@@ -1260,12 +1260,12 @@ impl App {
             let load = gtk::Button::with_label("Buang lokal & muat disk");
             load.add_css_class("destructive-action");
             let tx = self.conflict_sender.clone();
-            let path = path.to_path_buf();
+            let load_path = path.to_path_buf();
             let original_local = local.to_string();
-            let disk = disk.to_string();
+            let load_disk = disk.to_string();
             let weak = window.downgrade();
             load.connect_clicked(move |_| {
-                let _ = tx.send(AppMsg::ResolveConflict { path: path.clone(), original_local: original_local.clone(), disk: disk.clone(), merged: None });
+                let _ = tx.send(AppMsg::ResolveConflict { path: load_path.clone(), original_local: original_local.clone(), disk: load_disk.clone(), merged: None });
                 if let Some(window) = weak.upgrade() { window.close(); }
             });
             actions.append(&load);

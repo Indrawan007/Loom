@@ -135,8 +135,10 @@ pub enum AppMsg {
     ToggleBinder,
     /// Toggles the Right Inspector sidebar (`Ctrl+Alt+I`).
     ToggleInspector,
-    /// Toggles Distraction-Free / Zen Mode (`Ctrl+Shift+D`).
+    /// Toggles Distraction-Free / Zen Mode (`Ctrl+Shift+D` / `F11`).
     ToggleDistractionFree,
+    /// Exits Zen Mode cleanly when `Escape` or the corner restore button is triggered.
+    ExitZenMode,
     /// Toggles Hybrid Live-Preview vs Pure Source Mode (`Ctrl+M`).
     ToggleLivePreview,
     /// Toggles Focus Mode paragraph dimming (`Ctrl+Shift+F`).
@@ -583,12 +585,19 @@ impl App {
         );
         self.typography_css.load_from_string(&css);
 
-        // Adjust horizontal margins cleanly according to column width preference
-        let side_margin = match self.appearance.max_line_width_px {
+        // Adjust horizontal & top margins cleanly according to column width and Zen Mode
+        let base_side_margin = match self.appearance.max_line_width_px {
             w if w <= 640 => 92,
             w if w >= 900 => 28,
             _ => 52,
         };
+        let side_margin = if self.distraction_free {
+            base_side_margin + 132
+        } else {
+            base_side_margin
+        };
+        let top_margin = if self.distraction_free { 56 } else { 32 };
+        self.editor.view.set_top_margin(top_margin);
         self.editor.view.set_left_margin(side_margin);
         self.editor.view.set_right_margin(side_margin);
         self.frontmatter_bar.set_horizontal_margin(side_margin);
@@ -631,7 +640,7 @@ impl App {
         self.is_dirty || self.split_dirty || !self.scrivenings_dirty.is_empty()
     }
 
-    fn header_title(&self) -> String {
+    fn topbar_breadcrumb(&self) -> String {
         if self.show_corkboard {
             match &self.corkboard_filter {
                 Some(ch) => format!("Corkboard  ·  {}", humanize_group_name(ch)),
@@ -643,50 +652,25 @@ impl App {
             } else {
                 ""
             };
-            format!("{dirty_mark}{}", humanize_group_name(chapter))
+            format!(
+                "{dirty_mark}{}  ·  Scrivenings",
+                humanize_group_name(chapter)
+            )
         } else if !self.active_title.is_empty() && self.active_file.is_some() {
-            if self.is_dirty {
-                format!("● {}", self.active_title)
+            let dirty_mark = if self.is_dirty { "● " } else { "" };
+            if self.active_group.is_empty() {
+                format!("{dirty_mark}{}", self.active_title)
             } else {
-                self.active_title.clone()
+                format!(
+                    "{dirty_mark}{}  ›  {}",
+                    humanize_group_name(&self.active_group),
+                    self.active_title
+                )
             }
         } else if let Some(vault) = &self.vault {
             vault.config.book.title.clone()
         } else {
             "Loom".to_string()
-        }
-    }
-
-    fn header_subtitle(&self) -> String {
-        match &self.vault {
-            Some(vault) if self.show_corkboard => format!(
-                "{}  ·  {}",
-                vault.config.book.title,
-                self.locale
-                    .tr("Papan Kartu Alur Cerita", "Visual Plot Index Cards")
-            ),
-            Some(vault) if self.scrivenings_chapter.is_some() => format!(
-                "{}  ·  {}",
-                vault.config.book.title,
-                if self.active_title.is_empty() {
-                    self.locale.tr("Mode Scrivenings", "Scrivenings Mode")
-                } else {
-                    self.active_title.as_str()
-                }
-            ),
-            Some(vault) if self.active_file.is_some() => {
-                if self.active_group.is_empty() {
-                    vault.config.book.title.clone()
-                } else {
-                    format!(
-                        "{}  ·  {}",
-                        vault.config.book.title,
-                        humanize_group_name(&self.active_group)
-                    )
-                }
-            }
-            Some(vault) => vault.root.display().to_string(),
-            None => String::new(),
         }
     }
 
@@ -1635,16 +1619,22 @@ impl SimpleComponent for App {
             toast_overlay -> adw::ToastOverlay {
                 #[wrap(Some)]
                 set_child = &adw::ToolbarView {
+                    #[watch]
+                    set_reveal_top_bars: !model.distraction_free,
+
                     add_top_bar = &adw::HeaderBar {
                         set_show_start_title_buttons: true,
                         set_show_end_title_buttons: true,
+                        add_css_class: "flat",
+                        add_css_class: "loom-topbar",
 
                         #[wrap(Some)]
-                        set_title_widget = &adw::WindowTitle {
+                        set_title_widget = &gtk::Label {
                             #[watch]
-                            set_title: &model.header_title(),
-                            #[watch]
-                            set_subtitle: &model.header_subtitle(),
+                            set_label: &model.topbar_breadcrumb(),
+                            set_ellipsize: gtk::pango::EllipsizeMode::End,
+                            set_max_width_chars: 48,
+                            add_css_class: "topbar-breadcrumb",
                         },
 
                         // Left: Binder toggle + Vault menu + Quick Switcher + Editor/Corkboard segment
@@ -1660,30 +1650,9 @@ impl SimpleComponent for App {
                         },
 
                         pack_start = &gtk::MenuButton {
+                            set_icon_name: "folder-open-symbolic",
                             add_css_class: "flat",
-                            add_css_class: "vault-header-btn",
                             set_tooltip_text: Some("Proyek & Folder Vault"),
-
-                            #[wrap(Some)]
-                            set_child = &gtk::Box {
-                                set_orientation: gtk::Orientation::Horizontal,
-                                set_spacing: 6,
-
-                                gtk::Image {
-                                    set_icon_name: Some("folder-open-symbolic"),
-                                    set_pixel_size: 16,
-                                },
-
-                                gtk::Label {
-                                    #[watch]
-                                    set_visible: model.vault.is_some(),
-                                    #[watch]
-                                    set_label: model.vault.as_ref().map(|v| v.config.book.title.as_str()).unwrap_or(""),
-                                    set_max_width_chars: 18,
-                                    set_ellipsize: gtk::pango::EllipsizeMode::End,
-                                    add_css_class: "studio-mode-title",
-                                },
-                            },
 
                             #[wrap(Some)]
                             set_popover = &gtk::Popover {
@@ -2518,7 +2487,10 @@ impl SimpleComponent for App {
                                         gtk::Button {
                                             add_css_class: "flat",
                                             add_css_class: "studio-mode-row",
-                                            connect_clicked => AppMsg::ToggleDistractionFree,
+                                            connect_clicked[sender] => move |btn| {
+                                                popdown_parent_popover(btn);
+                                                sender.input(AppMsg::ToggleDistractionFree);
+                                            },
 
                                             #[wrap(Some)]
                                             set_child = &gtk::Box {
@@ -2547,7 +2519,7 @@ impl SimpleComponent for App {
                                                             add_css_class: "studio-mode-title",
                                                         },
                                                         gtk::Label {
-                                                            set_label: "Ctrl+Shift+D",
+                                                            set_label: "Ctrl+Shift+D · F11",
                                                             add_css_class: "kbd-pill",
                                                         },
                                                     },
@@ -2555,8 +2527,8 @@ impl SimpleComponent for App {
                                                     gtk::Label {
                                                         #[watch]
                                                         set_label: model.locale.tr(
-                                                            "Sembunyikan panel kiri, kanan & bilah status",
-                                                            "Hide sidebars and status bar while writing",
+                                                            "Sembunyikan TopBar & semua panel (Esc untuk keluar)",
+                                                            "Hide TopBar & all panels (press Esc to exit)",
                                                         ),
                                                         set_halign: gtk::Align::Start,
                                                         add_css_class: "studio-mode-sub",
@@ -2667,10 +2639,44 @@ impl SimpleComponent for App {
                     },
 
                     #[wrap(Some)]
-                    set_content = &gtk::Box {
-                        set_orientation: gtk::Orientation::Vertical,
+                    set_content = &gtk::Overlay {
                         set_hexpand: true,
                         set_vexpand: true,
+
+                        // Whisper-subtle corner Exit Zen button (nearly invisible while writing, crisp on hover)
+                        add_overlay = &gtk::Button {
+                            #[watch]
+                            set_visible: model.distraction_free,
+                            set_halign: gtk::Align::End,
+                            set_valign: gtk::Align::Start,
+                            set_margin_top: 10,
+                            set_margin_end: 14,
+                            add_css_class: "flat",
+                            add_css_class: "zen-exit-btn",
+                            set_tooltip_text: Some("Keluar Mode Zen (Esc / F11 / Ctrl+Shift+D)"),
+                            connect_clicked => AppMsg::ExitZenMode,
+
+                            #[wrap(Some)]
+                            set_child = &gtk::Box {
+                                set_orientation: gtk::Orientation::Horizontal,
+                                set_spacing: 5,
+
+                                gtk::Image {
+                                    set_icon_name: Some("view-restore-symbolic"),
+                                    set_pixel_size: 13,
+                                },
+                                gtk::Label {
+                                    #[watch]
+                                    set_label: model.locale.tr("Keluar Zen · Esc", "Exit Zen · Esc"),
+                                },
+                            },
+                        },
+
+                        #[wrap(Some)]
+                        set_child = &gtk::Box {
+                            set_orientation: gtk::Orientation::Vertical,
+                            set_hexpand: true,
+                            set_vexpand: true,
 
                         // === 3-Column Calm Adaptive Workspace ===
                         gtk::Paned {
@@ -2685,7 +2691,7 @@ impl SimpleComponent for App {
                             #[wrap(Some)]
                             set_start_child = &gtk::Box {
                                 #[watch]
-                                set_visible: model.show_binder && model.vault.is_some(),
+                                set_visible: model.show_binder && !model.distraction_free && model.vault.is_some(),
                                 set_orientation: gtk::Orientation::Vertical,
                                 set_width_request: 254,
                                 add_css_class: "binder-sidebar",
@@ -3143,7 +3149,7 @@ impl SimpleComponent for App {
                                     #[wrap(Some)]
                                     set_end_child = &gtk::Box {
                                         #[watch]
-                                        set_visible: model.show_split_view,
+                                        set_visible: model.show_split_view && !model.distraction_free,
                                         set_orientation: gtk::Orientation::Vertical,
                                         set_width_request: 310,
                                         set_hexpand: true,
@@ -4943,6 +4949,8 @@ impl SimpleComponent for App {
                 self.flush_all_pending_saves(&sender);
                 self.watcher = None;
                 self.vault = None;
+                self.distraction_free = false;
+                self.apply_typography_css_and_margins();
                 self.attach_vault_index_to_editors();
                 self.scrivenings.clear();
                 self.scrivenings_chapter = None;

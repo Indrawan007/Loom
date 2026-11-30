@@ -31,6 +31,7 @@ pub enum BinderItemMsg {
     RowClicked,
     ChapterHeaderClicked,
     ChapterCorkboardClicked,
+    AddSceneClicked,
     MoveUpClicked,
     MoveDownClicked,
     DroppedOntoMe(PathBuf),
@@ -41,6 +42,7 @@ pub enum BinderOutput {
     OpenEntry(PathBuf),
     OpenChapterScrivenings(String),
     OpenChapterCorkboard(String),
+    AddScene(String),
     ReorderEntry { dragged: PathBuf, target: PathBuf },
     MoveByOffset { path: PathBuf, offset: isize },
 }
@@ -104,6 +106,15 @@ impl FactoryComponent for BinderItem {
                             add_css_class: "group-heading",
                         },
                     },
+                },
+
+                gtk::Button {
+                    set_icon_name: "list-add-symbolic",
+                    add_css_class: "flat",
+                    add_css_class: "compact-icon-btn",
+                    set_valign: gtk::Align::Center,
+                    set_tooltip_text: Some("Tambah adegan ke bab ini"),
+                    connect_clicked => BinderItemMsg::AddSceneClicked,
                 },
 
                 gtk::Button {
@@ -263,6 +274,9 @@ impl FactoryComponent for BinderItem {
             }
             BinderItemMsg::ChapterHeaderClicked => {
                 let _ = sender.output(BinderOutput::OpenChapterScrivenings(self.group.clone()));
+            }
+            BinderItemMsg::AddSceneClicked => {
+                let _ = sender.output(BinderOutput::AddScene(self.group.clone()));
             }
             BinderItemMsg::ChapterCorkboardClicked => {
                 let _ = sender.output(BinderOutput::OpenChapterCorkboard(self.group.clone()));

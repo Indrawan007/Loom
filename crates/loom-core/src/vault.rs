@@ -92,7 +92,7 @@ impl Vault {
 
         let mut entries = Vec::new();
         scan_markdown_dir(&canonical_root, &canonical_root, &mut entries)?;
-        sort_entries(&mut entries, &config.binder.manuscript_order);
+        sort_entries(&mut entries, &config.binder.manuscript_order, &config.binder.chapter_order);
 
         let index = VaultIndex::open(&canonical_root)?;
         let _ = index.rebuild_all(&entries);
@@ -177,11 +177,33 @@ impl Vault {
         if let Ok(Some(cfg)) = ProjectConfig::load(&self.root) {
             self.config = cfg;
         }
-        sort_entries(&mut entries, &self.config.binder.manuscript_order);
+        sort_entries(&mut entries, &self.config.binder.manuscript_order, &self.config.binder.chapter_order);
         let _ = self.index.rebuild_all(&entries);
         self.entries = entries;
         self.refresh_daily_progress();
         Ok(())
+    }
+
+    /// Creates a chapter at the end of the manuscript, with an initial editable scene.
+    pub fn create_chapter(&mut self, title: &str) -> Result<PathBuf> {
+        let title = title.trim();
+        if title.is_empty() {
+            return Err(LoomError::EmptyFileName);
+        }
+        let mut chapters = self.manuscript_chapters();
+        let manuscript = self.root.join("Manuscript");
+        let mut number = chapters.len() + 1;
+        let folder = loop {
+            let candidate = format!("Bab-{number:02}-{}", slugify(title));
+            if !manuscript.join(&candidate).exists() {
+                break candidate;
+            }
+            number += 1;
+        };
+        chapters.push(folder.clone());
+        self.config.binder.chapter_order = chapters;
+        self.config.save(&self.root)?;
+        self.create_scene(Some(&folder), "Adegan Pembuka")
     }
 
     /// Creates a new Markdown scene inside `Manuscript/<chapter>/` and appends it to Binder order.
@@ -196,20 +218,24 @@ impl Vault {
             .filter(|s| !s.is_empty())
             .unwrap_or("Bab-01");
 
+        if std::path::Path::new(chapter).components().count() != 1
+            || !matches!(std::path::Path::new(chapter).components().next(), Some(std::path::Component::Normal(_)))
+        {
+            return Err(LoomError::InvalidVaultPath(self.root.join("Manuscript").join(chapter)));
+        }
         let folder = self.root.join("Manuscript").join(chapter);
         fs::create_dir_all(&folder).map_err(|source| LoomError::Io {
             path: folder.clone(),
             source,
         })?;
 
-        let existing_count = self
-            .entries
-            .iter()
+        let next_number = self.entries.iter()
             .filter(|e| e.section == VaultSection::Manuscript && e.group == chapter)
-            .count();
+            .filter_map(|e| e.path.file_name()?.to_str()?.split('-').next()?.parse::<usize>().ok())
+            .max().unwrap_or(0) + 1;
 
         let slug = slugify(clean_title);
-        let target = unique_markdown_path(&folder, &format!("{:02}-{slug}", existing_count + 1));
+        let target = unique_markdown_path(&folder, &format!("{:02}-{slug}", next_number));
 
         let fm = DocumentFrontmatter::new_scene(clean_title);
         let scene_ulid = fm.id.clone();
@@ -217,11 +243,14 @@ impl Vault {
         let content = render_document(&fm, &body)?;
         write_atomic(&target, &content)?;
 
-        if !self.config.binder.manuscript_order.is_empty() {
-            if let Some(id) = scene_ulid {
-                self.config.binder.manuscript_order.push(id);
-                let _ = self.config.save(&self.root);
-            }
+        // Snapshot the displayed order, including previously unlisted scenes, before appending.
+        if let Some(id) = scene_ulid {
+            self.config.binder.manuscript_order = self.entries.iter()
+                .filter(|e| e.section == VaultSection::Manuscript)
+                .map(VaultEntry::stable_key)
+                .collect();
+            self.config.binder.manuscript_order.push(id);
+            self.config.save(&self.root)?;
         }
 
         self.reload()?;
@@ -320,7 +349,7 @@ impl Vault {
 
         self.config.binder.manuscript_order = ordered_keys;
         self.config.save(&self.root)?;
-        sort_entries(&mut self.entries, &self.config.binder.manuscript_order);
+        sort_entries(&mut self.entries, &self.config.binder.manuscript_order, &self.config.binder.chapter_order);
         Ok(true)
     }
 
@@ -536,14 +565,16 @@ impl Vault {
     }
 }
 
-fn sort_entries(entries: &mut [VaultEntry], custom_order: &[String]) {
+fn sort_entries(entries: &mut [VaultEntry], custom_order: &[String], chapter_order: &[String]) {
     entries.sort_by(|a, b| {
         a.section
             .cmp(&b.section)
             .then_with(|| {
                 if a.section == VaultSection::Manuscript {
                     // Keep scenes grouped cleanly by Chapter, then apply custom order inside/across chapters.
-                    a.group.cmp(&b.group).then_with(|| {
+                    let chapter_position = |group: &str| chapter_order.iter().position(|item| item == group).unwrap_or(usize::MAX);
+                    chapter_position(&a.group).cmp(&chapter_position(&b.group))
+                        .then_with(|| a.group.cmp(&b.group)).then_with(|| {
                         if !custom_order.is_empty() {
                             let pos_a = order_index(custom_order, a);
                             let pos_b = order_index(custom_order, b);
@@ -783,6 +814,26 @@ fn unique_markdown_path(folder: &Path, stem: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn new_chapters_and_scenes_append_and_survive_reload() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut vault = Vault::init_new(dir.path(), "Test").expect("init");
+        // External folders need not use numbered names or sort before newly created chapters.
+        vault.create_scene(Some("Z-existing"), "Original").expect("external chapter");
+        let previous = vault.manuscript_chapters();
+        let first = vault.create_chapter("A new chapter").expect("chapter");
+        let chapter = vault.manuscript_chapters().last().unwrap().clone();
+        assert_eq!(&vault.manuscript_chapters()[..previous.len()], previous.as_slice());
+        assert_eq!(vault.scenes_in_chapter(&chapter)[0].path, first);
+        let second = vault.create_scene(Some(&chapter), "Second").expect("scene");
+        let third = vault.create_scene(Some(&chapter), "Third").expect("scene");
+        let reopened = Vault::open(dir.path()).expect("reopen");
+        assert_eq!(reopened.manuscript_chapters().last(), Some(&chapter));
+        let paths: Vec<_> = reopened.scenes_in_chapter(&chapter).iter().map(|e| e.path.clone()).collect();
+        assert_eq!(paths, vec![first, second, third]);
+        assert!(vault.create_scene(Some("../outside"), "Invalid").is_err());
+    }
 
     #[test]
     fn reorders_scenes_via_ulid_and_supports_trash_and_scrivenings() {

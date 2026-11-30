@@ -107,6 +107,8 @@ pub enum AppMsg {
     QuickSearchChanged(String),
     /// Creates a new Scene `.md` file inside `Manuscript/<chapter>/`.
     CreateScene { chapter: String, title: String },
+    CreateChapter(String),
+    RequestSceneInChapter(String),
     /// Creates a new Worldbuilding `.md` note inside `Worldbuilding/<category>/`.
     CreateLoreNote { category: String, title: String },
     /// Resolves or creates a `[[WikiLink]]` target on `Ctrl+Click` / `Ctrl+Shift+Click`.
@@ -2739,6 +2741,14 @@ impl SimpleComponent for App {
                                             },
 
                                             gtk::MenuButton {
+                                                set_label: "Bab +",
+                                                add_css_class: "flat",
+                                                set_tooltip_text: Some("Tambah bab baru di akhir naskah"),
+                                                #[watch]
+                                                set_sensitive: model.vault.is_some(),
+                                                set_popover: Some(&new_chapter_popover),
+                                            },
+                                            gtk::MenuButton {
                                                 set_icon_name: "list-add-symbolic",
                                                 add_css_class: "flat",
                                                 add_css_class: "compact-icon-btn",
@@ -3796,6 +3806,7 @@ impl SimpleComponent for App {
                     AppMsg::OpenChapterScrivenings(group)
                 }
                 BinderOutput::OpenChapterCorkboard(group) => AppMsg::OpenChapterCorkboard(group),
+                BinderOutput::AddScene(group) => AppMsg::RequestSceneInChapter(group),
                 BinderOutput::ReorderEntry { dragged, target } => {
                     AppMsg::ReorderManuscript { dragged, target }
                 }
@@ -3812,6 +3823,7 @@ impl SimpleComponent for App {
                     AppMsg::OpenChapterScrivenings(group)
                 }
                 BinderOutput::OpenChapterCorkboard(group) => AppMsg::OpenChapterCorkboard(group),
+                BinderOutput::AddScene(group) => AppMsg::RequestSceneInChapter(group),
                 BinderOutput::ReorderEntry { dragged, target } => {
                     AppMsg::ReorderManuscript { dragged, target }
                 }
@@ -3838,6 +3850,40 @@ impl SimpleComponent for App {
             .forward(sender.input_sender(), |output| match output {
                 TrashRowOutput::RestoreFromTrash(id) => AppMsg::RestoreFromTrash(id),
             });
+
+        let new_chapter_popover = {
+            let tx = sender.input_sender().clone();
+            let pop = gtk::Popover::new();
+            let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
+            content.set_margin_top(12);
+            content.set_margin_bottom(12);
+            content.set_margin_start(12);
+            content.set_margin_end(12);
+            content.set_width_request(264);
+            let label = gtk::Label::new(Some("Judul Bab Baru"));
+            label.set_halign(gtk::Align::Start);
+            let entry = gtk::Entry::new();
+            entry.set_placeholder_text(Some("Mis. Perjalanan ke Utara"));
+            let button = gtk::Button::with_label("Buat Bab");
+            button.add_css_class("suggested-action");
+            let entry_clone = entry.clone();
+            let pop_weak = pop.downgrade();
+            button.connect_clicked(move |_| {
+                let title = entry_clone.text().to_string();
+                if !title.trim().is_empty() {
+                    let _ = tx.send(AppMsg::CreateChapter(title));
+                    entry_clone.set_text("");
+                    if let Some(pop) = pop_weak.upgrade() { pop.popdown(); }
+                }
+            });
+            let button_clone = button.clone();
+            entry.connect_activate(move |_| button_clone.emit_clicked());
+            content.append(&label);
+            content.append(&entry);
+            content.append(&button);
+            pop.set_child(Some(&content));
+            pop
+        };
 
         let new_scene_popover = {
             let tx = sender.input_sender().clone();
@@ -4458,6 +4504,51 @@ impl SimpleComponent for App {
             AppMsg::QuickSearchChanged(query) => {
                 self.quick_switcher
                     .populate_results(self.vault.as_ref(), &query, &sender);
+            }
+
+            AppMsg::RequestSceneInChapter(chapter) => {
+                let dialog = gtk::Dialog::builder()
+                    .title(format!("Tambah adegan · {}", humanize_group_name(&chapter)))
+                    .transient_for(&self.main_window)
+                    .modal(true)
+                    .build();
+                dialog.add_button("Batal", gtk::ResponseType::Cancel);
+                dialog.add_button("Buat Adegan", gtk::ResponseType::Accept);
+                dialog.set_default_response(gtk::ResponseType::Accept);
+                let entry = gtk::Entry::new();
+                entry.set_placeholder_text(Some("Judul adegan"));
+                entry.set_activates_default(true);
+                entry.set_margin_top(16);
+                entry.set_margin_bottom(16);
+                entry.set_margin_start(16);
+                entry.set_margin_end(16);
+                dialog.content_area().append(&entry);
+                let tx = sender.input_sender().clone();
+                dialog.connect_response(move |dialog, response| {
+                    if response == gtk::ResponseType::Accept {
+                        let title = entry.text().to_string();
+                        if title.trim().is_empty() { return; }
+                        let _ = tx.send(AppMsg::CreateScene { chapter: chapter.clone(), title });
+                    }
+                    dialog.close();
+                });
+                dialog.present();
+            }
+
+            AppMsg::CreateChapter(title) => {
+                self.flush_all_pending_saves(&sender);
+                self.mark_internal_write();
+                let Some(vault) = &mut self.vault else { return; };
+                match vault.create_chapter(&title) {
+                    Ok(new_path) => {
+                        self.attach_vault_index_to_editors();
+                        self.rebuild_binder_lists(&sender);
+                        self.quick_switcher.populate_results(self.vault.as_ref(), "", &sender);
+                        self.notify_toast("Bab baru dibuat di akhir naskah");
+                        sender.input(AppMsg::OpenDocument(new_path));
+                    }
+                    Err(err) => self.notify_toast(&format!("Gagal membuat bab: {err}")),
+                }
             }
 
             AppMsg::CreateScene { chapter, title } => {

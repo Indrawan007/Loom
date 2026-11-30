@@ -149,6 +149,9 @@ pub struct BinderOrder {
     /// Ordered ULIDs / relative paths of scenes when customized via Drag-and-Drop.
     #[serde(default)]
     pub manuscript_order: Vec<String>,
+    /// Chapter folder names in Binder order.
+    #[serde(default)]
+    pub chapter_order: Vec<String>,
 }
 
 impl ProjectConfig {

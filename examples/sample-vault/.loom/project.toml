@@ -1,0 +1,23 @@
+[book]
+title = "Lautan Kabut Utara"
+subtitle = "Kronik Perairan Es & Kompas Abu"
+author = "Penulis Loom"
+language = "id"
+
+[targets]
+daily_words = 1000
+manuscript_words = 60000
+
+[binder]
+manuscript_order = [
+    "Bab-01-Kabut-di-Pelabuhan/01-kapal-terakhir.md",
+    "Bab-01-Kabut-di-Pelabuhan/02-lentera-merah.md",
+    "Bab-02-Jejak-Utara/01-surat-tersegel.md",
+]
+
+[appearance]
+font_family = "serif"
+font_size_pt = 15
+max_line_width_px = 760
+line_spacing_px = 6
+ui_locale = "id"

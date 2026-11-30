@@ -1,0 +1,20 @@
+[package]
+name = "loom-app"
+description = "Native Linux Markdown novel-writing environment built with GTK4, Libadwaita, and Relm4"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+license = "GPL-3.0-or-later"
+
+[[bin]]
+name = "loom"
+path = "src/main.rs"
+
+[dependencies]
+loom-core.workspace = true
+relm4.workspace = true
+sourceview5.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true

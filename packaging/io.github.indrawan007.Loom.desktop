@@ -1,0 +1,16 @@
+[Desktop Entry]
+Name=Loom
+GenericName=Novel Writing Studio
+GenericName[id]=Studio Penulisan Novel
+Comment=Local-first Markdown novel & worldbuilding environment for Linux
+Comment[id]=Ruang tulis novel & worldbuilding berbasis Markdown (local-first) untuk Linux
+Exec=loom %u
+Icon=io.github.indrawan007.Loom
+Terminal=false
+Type=Application
+Categories=Office;WordProcessor;TextEditor;GTK;GNOME;
+MimeType=inode/directory;text/markdown;
+StartupNotify=true
+StartupWMClass=io.github.indrawan007.Loom
+Keywords=Novel;Markdown;Writing;Fiction;Worldbuilding;EPUB;Scrivener;Obsidian;
+Keywords[id]=Novel;Markdown;Menulis;Fiksi;Sastra;Buku;EPUB;

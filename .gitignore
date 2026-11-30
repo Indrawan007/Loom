@@ -1,0 +1,22 @@
+# Rust / Cargo build outputs
+/target/
+**/*.rs.bk
+
+# Flatpak build directories
+/.flatpak-builder/
+/build-dir/
+/repo/
+
+# OS / Editor files
+.DS_Store
+*~
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# Local Loom SQLite cache inside vaults (plain-text & project.toml stay tracked)
+**/.loom/index.db
+**/.loom/index.db-shm
+**/.loom/index.db-wal
+**/.loom/*.tmp

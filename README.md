@@ -91,23 +91,42 @@ Pastikan paket *development headers* untuk **GTK4**, **Libadwaita**, dan **GtkSo
 
 ## Pintasan Keyboard Lengkap
 
+### Pemformatan Teks & Struktur Prosa (Reversibel / Toggle)
+
 | Pintasan | Fungsi |
 | :--- | :--- |
+| `Ctrl + B` | Toggle **Bold / Tebal** (`**teks**`) |
+| `Ctrl + I` | Toggle *Italic / Miring* (`*teks*`) |
+| `Ctrl + U` | Toggle <u>Underline / Garis Bawah</u> (`<u>teks</u>`) |
+| `Ctrl + Shift + X` | Toggle ~~Strikethrough / Coret~~ (`~~teks~~`) |
+| `Ctrl + E` / `` Ctrl + ` `` | Toggle `Inline Code / Monospace` (`` `teks` ``) |
+| `Ctrl + L` | Bungkus kata/seleksi menjadi tautan **`[[WikiLink]]`** |
+| `Ctrl + 1` / `2` / `3` | Toggle **Heading 1 / 2 / 3** (`# `, `## `, `### `) |
+| `Ctrl + 0` | Kembalikan baris ke **Paragraf Normal** |
+| `Ctrl + Shift + Q` / `Ctrl + >` | Toggle **Blockquote / Kutipan** (`> `) |
+| `Ctrl + Shift + 8` | Toggle **Bullet List** (`- `) |
+| `Ctrl + Shift + 7` | Toggle **Numbered List** (`1. `) |
+| `Ctrl + Shift + -` | Sisipkan **Pemisah Adegan (*Scene Break*)** (`*  *  *`) |
+
+### Navigasi, Tampilan, & Proyek
+
+| Pintasan | Fungsi |
+| :--- | :--- |
+| `Ctrl + Klik` (pada `[[WikiLink]]`) | Buka catatan tujuan (atau **otomatis buat catatan baru** jika belum ada) |
+| `Ctrl + Shift + Klik` (pada `[[WikiLink]]`) | Buka / buat catatan tujuan langsung di panel **Split View** kanan |
 | `Ctrl + Shift + C` | Toggle **Corkboard View** (papan kartu adegan interaktif dengan *Drag-and-Drop*) |
 | `Ctrl + Shift + E` | Buka **The Compiler** (ekspor buku ke `.epub`, `.pdf`, `.docx`, `.md`, atau `.typ`) |
 | `Ctrl + K` / `Ctrl + P` | Buka **Quick Switcher** (lompat cepat ke adegan, karakter, lokasi, atau `#tag`) |
 | `Ctrl + M` | Toggle **Hybrid Live-Preview** / *Source Mode* |
 | `Ctrl + Shift + \` | Toggle **Split View** (editor referensi berdampingan di sisi kanan) |
-| `Ctrl + Klik` (pada `[[WikiLink]]`) | Buka dokumen tujuan tautan |
-| `Ctrl + Shift + Klik` (pada `[[WikiLink]]`) | Buka dokumen tujuan tautan di panel **Split View** kanan |
 | `Ctrl + O` | Buka folder *Vault* lokal |
 | `Ctrl + S` | Simpan seluruh perubahan sekarang secara atomik (*auto-save* aktif otomatis setelah 2 detik) |
 | `Ctrl + Shift + S` | Ambil *Snapshot* lokal dari berkas aktif |
-| `Ctrl + Shift + D` | *Distraction-Free / Zen Mode* (sembunyikan/tampilkan kedua sidebar sekaligus) |
+| `Ctrl + Shift + D` | *Distraction-Free / Zen Mode* (sembunyikan/tampilkan kedua sidebar & statusbar) |
 | `Ctrl + Shift + F` | Toggle *Focus Mode* (redupkan paragraf selain yang aktif) |
 | `Ctrl + Shift + T` | Toggle *Typewriter Scrolling* (kunci baris ketik di tengah layar) |
 | `Ctrl + \` | Tampilkan/sembunyikan panel kiri (*The Binder*) |
-| `Ctrl + Alt + I` | Tampilkan/sembunyikan panel kanan (*Inspektur & Backlinks*) |
+| `Ctrl + Alt + I` | Tampilkan/sembunyikan panel kanan (*Inspektur*) |
 
 ## Dokumentasi
 

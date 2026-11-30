@@ -3,8 +3,9 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use loom_core::{
-    compute_live_preview_spans, detect_open_wikilink_query, evaluate_smart_typography,
-    wikilink_at_char_offset, LivePreviewKind, LivePreviewSpan, VaultIndex, WikiLinkCandidate,
+    apply_format_command, compute_live_preview_spans, detect_open_wikilink_query,
+    evaluate_smart_typography, wikilink_at_char_offset, FormatCommand, LivePreviewKind,
+    LivePreviewSpan, VaultIndex, WikiLinkCandidate,
 };
 use relm4::gtk;
 use relm4::gtk::gdk;
@@ -74,6 +75,7 @@ struct LivePreviewTags {
     h3: gtk::TextTag,
     bold: gtk::TextTag,
     italic: gtk::TextTag,
+    underline: gtk::TextTag,
     strike: gtk::TextTag,
     code: gtk::TextTag,
     quote: gtk::TextTag,
@@ -134,6 +136,10 @@ impl LivePreviewTags {
             .name("loom-lp-italic")
             .style(pango::Style::Italic)
             .build();
+        let underline = gtk::TextTag::builder()
+            .name("loom-lp-underline")
+            .underline(pango::Underline::Single)
+            .build();
         let strike = gtk::TextTag::builder()
             .name("loom-lp-strike")
             .strikethrough(true)
@@ -169,6 +175,7 @@ impl LivePreviewTags {
             &h3,
             &bold,
             &italic,
+            &underline,
             &strike,
             &code,
             &quote,
@@ -212,6 +219,7 @@ impl LivePreviewTags {
             h3,
             bold,
             italic,
+            underline,
             strike,
             code,
             quote,
@@ -231,6 +239,7 @@ impl LivePreviewTags {
             &self.h3,
             &self.bold,
             &self.italic,
+            &self.underline,
             &self.strike,
             &self.code,
             &self.quote,
@@ -417,7 +426,7 @@ impl MarkdownEditor {
             let hovering_wl_press = hovering_wikilink.clone();
             let ptr_active_press = pointer_cursor_active.clone();
 
-            key_ctrl.connect_key_pressed(move |_, key, _, _| {
+            key_ctrl.connect_key_pressed(move |_, key, _, state| {
                 if matches!(key, gdk::Key::Control_L | gdk::Key::Control_R)
                     && hovering_wl_press.get()
                     && !ptr_active_press.get()
@@ -426,6 +435,14 @@ impl MarkdownEditor {
                         v.set_cursor_from_name(Some("pointer"));
                         ptr_active_press.set(true);
                     }
+                }
+
+                // Markdown Formatting Shortcuts (`Ctrl+B`, `Ctrl+I`, `Ctrl+U`, `Ctrl+Shift+X`, etc.)
+                if let Some(cmd) = match_format_shortcut(key, state) {
+                    ac_state_k.borrow_mut().is_open = false;
+                    ac_pop_k.popdown();
+                    apply_format_to_buffer(buf_k.upcast_ref::<gtk::TextBuffer>(), cmd);
+                    return glib::Propagation::Stop;
                 }
 
                 let mut should_rebuild_rows = false;
@@ -923,6 +940,7 @@ fn apply_live_preview_tags(
             LivePreviewKind::Heading3 => buf.apply_tag(&tags.h3, &s_it, &e_it),
             LivePreviewKind::Strong => buf.apply_tag(&tags.bold, &s_it, &e_it),
             LivePreviewKind::Emphasis => buf.apply_tag(&tags.italic, &s_it, &e_it),
+            LivePreviewKind::Underline => buf.apply_tag(&tags.underline, &s_it, &e_it),
             LivePreviewKind::Strikethrough => buf.apply_tag(&tags.strike, &s_it, &e_it),
             LivePreviewKind::InlineCode => buf.apply_tag(&tags.code, &s_it, &e_it),
             LivePreviewKind::BlockQuote => buf.apply_tag(&tags.quote, &s_it, &e_it),
@@ -1112,6 +1130,61 @@ fn complete_wikilink_in_buffer(
     buf.end_user_action();
 }
 
+fn match_format_shortcut(key: gdk::Key, state: gdk::ModifierType) -> Option<FormatCommand> {
+    let ctrl = state.contains(gdk::ModifierType::CONTROL_MASK);
+    let alt = state.contains(gdk::ModifierType::ALT_MASK);
+    let super_mod = state.contains(gdk::ModifierType::SUPER_MASK);
+    let shift = state.contains(gdk::ModifierType::SHIFT_MASK);
+
+    if !ctrl || alt || super_mod {
+        return None;
+    }
+
+    match (key, shift) {
+        (gdk::Key::b | gdk::Key::B, false) => Some(FormatCommand::Bold),
+        (gdk::Key::i | gdk::Key::I, false) => Some(FormatCommand::Italic),
+        (gdk::Key::u | gdk::Key::U, false) => Some(FormatCommand::Underline),
+        (gdk::Key::x | gdk::Key::X, true) => Some(FormatCommand::Strikethrough),
+        (gdk::Key::e | gdk::Key::E | gdk::Key::grave, false) => Some(FormatCommand::InlineCode),
+        (gdk::Key::l | gdk::Key::L, false) => Some(FormatCommand::WikiLink),
+        (gdk::Key::_1 | gdk::Key::KP_1, false) => Some(FormatCommand::Heading(1)),
+        (gdk::Key::_2 | gdk::Key::KP_2, false) => Some(FormatCommand::Heading(2)),
+        (gdk::Key::_3 | gdk::Key::KP_3, false) => Some(FormatCommand::Heading(3)),
+        (gdk::Key::_0 | gdk::Key::KP_0, false) => Some(FormatCommand::Heading(0)),
+        (gdk::Key::q | gdk::Key::Q | gdk::Key::period, true) | (gdk::Key::greater, _) => {
+            Some(FormatCommand::BlockQuote)
+        }
+        (gdk::Key::_8, true) | (gdk::Key::asterisk, _) => Some(FormatCommand::BulletList),
+        (gdk::Key::_7, true) | (gdk::Key::ampersand, _) => Some(FormatCommand::NumberedList),
+        (gdk::Key::minus, true) | (gdk::Key::underscore, _) => Some(FormatCommand::SceneBreak),
+        _ => None,
+    }
+}
+
+fn apply_format_to_buffer(buf: &gtk::TextBuffer, cmd: FormatCommand) {
+    let full = buf.text(&buf.start_iter(), &buf.end_iter(), false);
+    let (sel_start, sel_end) = match buf.selection_bounds() {
+        Some((s, e)) => (s.offset().max(0) as usize, e.offset().max(0) as usize),
+        None => {
+            let off = buf.iter_at_mark(&buf.get_insert()).offset().max(0) as usize;
+            (off, off)
+        }
+    };
+
+    if let Some(edit) = apply_format_command(&full, sel_start, sel_end, cmd) {
+        let mut s_it = buf.iter_at_offset(edit.replace_start_char as i32);
+        let mut e_it = buf.iter_at_offset(edit.replace_end_char as i32);
+
+        buf.begin_user_action();
+        buf.delete(&mut s_it, &mut e_it);
+        buf.insert(&mut s_it, &edit.replacement);
+        let new_s = buf.iter_at_offset(edit.new_sel_start_char as i32);
+        let new_e = buf.iter_at_offset(edit.new_sel_end_char as i32);
+        buf.select_range(&new_s, &new_e);
+        buf.end_user_action();
+    }
+}
+
 fn dim_color_for(is_dark: bool, is_sepia: bool) -> gdk::RGBA {
     if is_dark {
         gdk::RGBA::new(0.68, 0.68, 0.72, 0.36)
@@ -1227,6 +1300,39 @@ mod tests {
             }
 
             while ctx.iteration(false) {}
+        }
+
+        // Exercise live GTK4 buffer formatting commands (Bold, Italic, Underline, Strikethrough)
+        editor.load_text("Lonceng berbunyi pelan.\nBaris kedua.");
+        let tb = editor.buffer.upcast_ref::<gtk::TextBuffer>();
+        let s = tb.iter_at_offset(8);
+        let e = tb.iter_at_offset(16);
+        tb.select_range(&s, &e);
+        apply_format_to_buffer(tb, FormatCommand::Bold);
+        assert_eq!(editor.current_text(), "Lonceng **berbunyi** pelan.\nBaris kedua.");
+
+        apply_format_to_buffer(tb, FormatCommand::Italic);
+        assert_eq!(editor.current_text(), "Lonceng ***berbunyi*** pelan.\nBaris kedua.");
+
+        apply_format_to_buffer(tb, FormatCommand::Bold);
+        apply_format_to_buffer(tb, FormatCommand::Italic);
+        apply_format_to_buffer(tb, FormatCommand::Underline);
+        assert_eq!(
+            editor.current_text(),
+            "Lonceng <u>berbunyi</u> pelan.\nBaris kedua."
+        );
+
+        // Move cursor to line 1 so Hybrid Live-Preview collapses `<u>` & `</u>` and verify layout!
+        if let Some(line1) = editor.buffer.iter_at_line(1) {
+            editor.buffer.place_cursor(&line1);
+        }
+        for _ in 0..20 {
+            if !ctx.iteration(false) {
+                break;
+            }
+        }
+        for by in (0..220).step_by(5) {
+            let _ = editor.view.iter_at_location(48, by);
         }
 
         win.close();

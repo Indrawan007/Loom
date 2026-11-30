@@ -1,4 +1,4 @@
-use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag};
+use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
 use crate::frontmatter::split_frontmatter;
 use crate::wikilinks::extract_links_and_tags;
@@ -7,7 +7,7 @@ use crate::wikilinks::extract_links_and_tags;
 pub enum LivePreviewKind {
     /// Raw YAML frontmatter block (`---\n...\n---\n`) at top of document.
     FrontmatterBlock,
-    /// Markdown syntax delimiter (`**`, `*`, `# `, `~~`, `` ` ``, `[[Target|`, `]]`)
+    /// Markdown syntax delimiter (`**`, `*`, `# `, `<u>`, `</u>`, `~~`, `` ` ``, `[[Target|`, `]]`)
     /// hidden in Hybrid Live-Preview except on the active cursor line.
     SyntaxMarker,
     Heading1,
@@ -15,6 +15,7 @@ pub enum LivePreviewKind {
     Heading3,
     Strong,
     Emphasis,
+    Underline,
     Strikethrough,
     InlineCode,
     BlockQuote,
@@ -121,6 +122,7 @@ pub fn compute_live_preview_spans(raw_markdown: &str) -> Vec<LivePreviewSpan> {
     };
 
     let parser = Parser::new_ext(body, Options::ENABLE_STRIKETHROUGH).into_offset_iter();
+    let mut open_underline: Option<(usize, usize)> = None;
 
     for (event, rel_range) in parser {
         let abs_start = body_offset + rel_range.start;
@@ -249,6 +251,36 @@ pub fn compute_live_preview_spans(raw_markdown: &str) -> Vec<LivePreviewSpan> {
                 }
             }
 
+            Event::InlineHtml(html) => {
+                if html.eq_ignore_ascii_case("<u>") {
+                    open_underline = Some((abs_start, abs_end));
+                } else if html.eq_ignore_ascii_case("</u>") {
+                    if let Some((u_start, u_open_end)) =
+                        open_underline.take().filter(|&(_, end)| abs_start > end)
+                    {
+                        if let Some(s) =
+                            mapper.make_span(LivePreviewKind::Underline, u_start, abs_end)
+                        {
+                            spans.push(s);
+                        }
+                        if let Some(m1) =
+                            mapper.make_span(LivePreviewKind::SyntaxMarker, u_start, u_open_end)
+                        {
+                            spans.push(m1);
+                        }
+                        if let Some(m2) =
+                            mapper.make_span(LivePreviewKind::SyntaxMarker, abs_start, abs_end)
+                        {
+                            spans.push(m2);
+                        }
+                    }
+                }
+            }
+
+            Event::End(TagEnd::Paragraph | TagEnd::Heading(_) | TagEnd::BlockQuote(_)) => {
+                open_underline = None;
+            }
+
             _ => {}
         }
     }
@@ -330,5 +362,8 @@ mod tests {
             .expect("wikilink text span");
         let wl_str: String = chars[wl.start_char..wl.end_char].iter().collect();
         assert_eq!(wl_str, "Arya");
+
+        let u_spans = compute_live_preview_spans("Janji <u>rahasia</u> itu.\n");
+        assert!(u_spans.iter().any(|s| s.kind == LivePreviewKind::Underline));
     }
 }

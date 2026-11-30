@@ -1674,6 +1674,7 @@ impl SimpleComponent for App {
 
                             #[wrap(Some)]
                             set_popover = &gtk::Popover {
+                                add_css_class: "vault-popover",
                                 #[wrap(Some)]
                                 set_child = &gtk::ScrolledWindow {
                                     set_hscrollbar_policy: gtk::PolicyType::Never,
@@ -1689,9 +1690,9 @@ impl SimpleComponent for App {
                                         set_spacing: 8,
                                         set_margin_top: 10,
                                         set_margin_bottom: 10,
-                                        set_margin_start: 10,
-                                        set_margin_end: 12,
-                                        set_width_request: 306,
+                                        set_margin_start: 8,
+                                        set_margin_end: 8,
+                                        set_width_request: 260,
 
                                         // Active Vault Identity Summary Card
                                     gtk::Box {
@@ -1728,6 +1729,8 @@ impl SimpleComponent for App {
                                             #[watch]
                                             set_label: &model.vault_stats_line(),
                                             set_halign: gtk::Align::Start,
+                                            set_wrap: true,
+                                            set_max_width_chars: 28,
                                             add_css_class: "inspector-stat-inline",
                                         },
 
@@ -1747,6 +1750,7 @@ impl SimpleComponent for App {
                                                 set_hexpand: true,
                                                 set_halign: gtk::Align::Start,
                                                 set_ellipsize: gtk::pango::EllipsizeMode::Middle,
+                                                set_max_width_chars: 25,
                                                 add_css_class: "vault-path-label",
                                             },
                                         },
@@ -1782,6 +1786,8 @@ impl SimpleComponent for App {
                                                     set_label: model.locale.tr("Pengaturan Buku & Target…", "Project & Book Settings…"),
                                                     set_hexpand: true,
                                                     set_halign: gtk::Align::Start,
+                                                    set_wrap: true,
+                                                    set_max_width_chars: 24,
                                                 },
                                             },
                                         },
@@ -1809,6 +1815,8 @@ impl SimpleComponent for App {
                                                     set_label: model.locale.tr("Segarkan Berkas & Indeks SQLite", "Reload Vault & SQLite Index"),
                                                     set_hexpand: true,
                                                     set_halign: gtk::Align::Start,
+                                                    set_wrap: true,
+                                                    set_max_width_chars: 24,
                                                 },
                                             },
                                         },
@@ -1848,6 +1856,8 @@ impl SimpleComponent for App {
                                                     set_label: model.locale.tr("Buka Folder Vault…", "Open Vault Folder…"),
                                                     set_hexpand: true,
                                                     set_halign: gtk::Align::Start,
+                                                    set_wrap: true,
+                                                    set_max_width_chars: 24,
                                                 },
                                                 gtk::Label {
                                                     set_label: "Ctrl+O",
@@ -1879,6 +1889,8 @@ impl SimpleComponent for App {
                                                     set_label: model.locale.tr("Buat Vault Proyek Baru…", "Create New Vault…"),
                                                     set_hexpand: true,
                                                     set_halign: gtk::Align::Start,
+                                                    set_wrap: true,
+                                                    set_max_width_chars: 24,
                                                 },
                                             },
                                         },
@@ -1908,6 +1920,8 @@ impl SimpleComponent for App {
                                                     set_label: model.locale.tr("Buka Contoh Novel", "Open Sample Novel"),
                                                     set_hexpand: true,
                                                     set_halign: gtk::Align::Start,
+                                                    set_wrap: true,
+                                                    set_max_width_chars: 24,
                                                 },
                                             },
                                         },
@@ -1937,6 +1951,8 @@ impl SimpleComponent for App {
                                                     set_label: model.locale.tr("Tutup Vault (Ke Beranda)", "Close Vault (Back to Hub)"),
                                                     set_hexpand: true,
                                                     set_halign: gtk::Align::Start,
+                                                    set_wrap: true,
+                                                    set_max_width_chars: 24,
                                                 },
                                             },
                                         },
@@ -2673,9 +2689,9 @@ impl SimpleComponent for App {
                             set_visible: !model.distraction_free && model.vault.is_some(),
                             set_orientation: gtk::Orientation::Horizontal,
                             set_spacing: 7,
-                            set_halign: gtk::Align::Start,
+                            set_halign: gtk::Align::End,
                             set_valign: gtk::Align::End,
-                            set_margin_start: 8,
+                            set_margin_end: 8,
                             set_margin_bottom: 8,
                             add_css_class: "loom-floatingbar",
 
@@ -2821,8 +2837,7 @@ impl SimpleComponent for App {
                                         set_orientation: gtk::Orientation::Vertical,
                                         set_spacing: 6,
                                         set_margin_top: 4,
-                                        // Leave room for the floating bar above the last row.
-                                        set_margin_bottom: 46,
+                                        set_margin_bottom: 18,
                                         set_margin_start: 10,
                                         set_margin_end: 10,
 
@@ -2896,8 +2911,7 @@ impl SimpleComponent for App {
                                     set_visible: model.trash_count > 0,
                                     set_orientation: gtk::Orientation::Horizontal,
                                     set_margin_top: 4,
-                                    // Keep Trash accessible above the floating bar.
-                                    set_margin_bottom: 40,
+                                    set_margin_bottom: 8,
                                     set_margin_start: 10,
                                     set_margin_end: 10,
 
@@ -3334,7 +3348,8 @@ impl SimpleComponent for App {
                                             set_orientation: gtk::Orientation::Vertical,
                                             set_spacing: 10,
                                             set_margin_top: 4,
-                                            set_margin_bottom: 18,
+                                            // Keep the last Inspector controls reachable above the floating bar.
+                                            set_margin_bottom: 46,
                                             set_margin_start: 12,
                                             set_margin_end: 12,
 

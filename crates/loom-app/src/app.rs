@@ -2643,35 +2643,6 @@ impl SimpleComponent for App {
                         set_hexpand: true,
                         set_vexpand: true,
 
-                        // Whisper-subtle corner Exit Zen button (nearly invisible while writing, crisp on hover)
-                        add_overlay = &gtk::Button {
-                            #[watch]
-                            set_visible: model.distraction_free,
-                            set_halign: gtk::Align::End,
-                            set_valign: gtk::Align::Start,
-                            set_margin_top: 10,
-                            set_margin_end: 14,
-                            add_css_class: "flat",
-                            add_css_class: "zen-exit-btn",
-                            set_tooltip_text: Some("Keluar Mode Zen (Esc / F11 / Ctrl+Shift+D)"),
-                            connect_clicked => AppMsg::ExitZenMode,
-
-                            #[wrap(Some)]
-                            set_child = &gtk::Box {
-                                set_orientation: gtk::Orientation::Horizontal,
-                                set_spacing: 5,
-
-                                gtk::Image {
-                                    set_icon_name: Some("view-restore-symbolic"),
-                                    set_pixel_size: 13,
-                                },
-                                gtk::Label {
-                                    #[watch]
-                                    set_label: model.locale.tr("Keluar Zen · Esc", "Exit Zen · Esc"),
-                                },
-                            },
-                        },
-
                         #[wrap(Some)]
                         set_child = &gtk::Box {
                             set_orientation: gtk::Orientation::Vertical,
@@ -3118,8 +3089,12 @@ impl SimpleComponent for App {
                                             set_hexpand: true,
                                             set_vexpand: true,
 
-                                            #[local_ref]
-                                            frontmatter_props_widget -> gtk::Box {},
+                                            gtk::Box {
+                                                #[watch]
+                                                set_visible: !model.distraction_free,
+                                                #[local_ref]
+                                                frontmatter_props_widget -> gtk::Box {},
+                                            },
 
                                             gtk::ScrolledWindow {
                                                 set_hexpand: true,
@@ -3208,7 +3183,7 @@ impl SimpleComponent for App {
                                 #[wrap(Some)]
                                 set_end_child = &gtk::Box {
                                     #[watch]
-                                    set_visible: model.show_inspector && model.vault.is_some(),
+                                    set_visible: model.show_inspector && !model.distraction_free && model.vault.is_some(),
                                     set_orientation: gtk::Orientation::Vertical,
                                     set_width_request: 280,
                                     add_css_class: "inspector-sidebar",
@@ -4764,18 +4739,16 @@ impl SimpleComponent for App {
 
             AppMsg::ToggleBinder => {
                 self.show_binder = !self.show_binder;
-                self.distraction_free = !self.show_binder && !self.show_inspector;
             }
 
             AppMsg::ToggleInspector => {
                 self.show_inspector = !self.show_inspector;
-                self.distraction_free = !self.show_binder && !self.show_inspector;
             }
 
             AppMsg::ToggleDistractionFree => {
                 if self.distraction_free {
                     let (prev_binder, prev_inspector) = self.prev_sidebars;
-                    self.show_binder = prev_binder || !prev_inspector;
+                    self.show_binder = prev_binder;
                     self.show_inspector = prev_inspector;
                     self.distraction_free = false;
                 } else {
@@ -4784,8 +4757,15 @@ impl SimpleComponent for App {
                     self.show_inspector = false;
                     self.distraction_free = true;
                 }
+                self.apply_typography_css_and_margins();
                 if self.scrivenings_chapter.is_none() {
                     self.editor.grab_editor_focus();
+                }
+            }
+
+            AppMsg::ExitZenMode => {
+                if self.distraction_free {
+                    sender.input(AppMsg::ToggleDistractionFree);
                 }
             }
 

@@ -51,7 +51,19 @@ impl Default for EditorPrefs {
 
 #[derive(Clone)]
 struct LivePreviewTags {
+    /// Collapses inline Markdown delimiters (`**`, `*`, `# `, `~~`, `` ` ``, `[[Target|`, `]]`)
+    /// via near-zero Pango font scale + transparent RGBA instead of `GtkTextTag::invisible(true)`.
+    ///
+    /// NOTE: Never set `.invisible(true)` on `GtkTextTag` in GTK4: `gtk_text_layout_get_iter_at_position`
+    /// (`gtktextlayout.c`) passes total line bytes (`_gtk_text_line_byte_count`) into
+    /// `gtk_text_iter_set_visible_line_index` (`gtktextiter.c`) whenever pointer Y lands in
+    /// `pixels_below_lines` or below the last line, causing multi-line byte offset overflow and
+    /// `Gtk-ERROR: Byte index N is off the end of the line` (`SIGABRT`).
+    /// Keeping `invisible == false` preserves 1:1 byte indices between `GtkTextLine` and `PangoLayout`.
     syntax_hidden: gtk::TextTag,
+    /// Collapses the raw YAML Frontmatter block (`---\n...\n---\n`) at the top of the buffer
+    /// when the cursor is outside frontmatter lines.
+    frontmatter_hidden: gtk::TextTag,
     h1: gtk::TextTag,
     h2: gtk::TextTag,
     h3: gtk::TextTag,
@@ -65,11 +77,31 @@ struct LivePreviewTags {
 }
 
 impl LivePreviewTags {
-    fn register(table: &gtk::TextTagTable, is_dark: bool) -> Self {
+    fn register(table: &gtk::TextTagTable, dim_tag: &gtk::TextTag, is_dark: bool) -> Self {
+        let transparent = gdk::RGBA::new(0.0, 0.0, 0.0, 0.0);
+
         let syntax_hidden = gtk::TextTag::builder()
             .name("loom-lp-hidden")
-            .invisible(true)
+            .scale(0.001)
+            .foreground_rgba(&transparent)
+            .background_rgba(&transparent)
+            .underline(pango::Underline::None)
+            .strikethrough(false)
             .build();
+
+        let frontmatter_hidden = gtk::TextTag::builder()
+            .name("loom-lp-frontmatter-hidden")
+            .scale(0.001)
+            .line_height(0.01)
+            .pixels_above_lines(0)
+            .pixels_below_lines(0)
+            .pixels_inside_wrap(0)
+            .foreground_rgba(&transparent)
+            .background_rgba(&transparent)
+            .underline(pango::Underline::None)
+            .strikethrough(false)
+            .build();
+
         let h1 = gtk::TextTag::builder()
             .name("loom-lp-h1")
             .weight(700)
@@ -119,8 +151,10 @@ impl LivePreviewTags {
             .foreground_rgba(&tag_rgba)
             .build();
 
+        // Add semantic formatting tags first, then keep `dim_tag`, `syntax_hidden`, and
+        // `frontmatter_hidden` at the top of the tag table so lazy GtkSourceView syntax tags
+        // never override hidden-delimiter transparency or zero-scale collapsing.
         for tag in [
-            &syntax_hidden,
             &h1,
             &h2,
             &h3,
@@ -131,12 +165,39 @@ impl LivePreviewTags {
             &quote,
             &wikilink,
             &hashtag,
+            &syntax_hidden,
+            &frontmatter_hidden,
         ] {
             table.add(tag);
         }
 
+        let n = table.size();
+        if n >= 3 {
+            dim_tag.set_priority(n - 3);
+            syntax_hidden.set_priority(n - 2);
+            frontmatter_hidden.set_priority(n - 1);
+        }
+
+        {
+            let dim_t = dim_tag.clone();
+            let syn_t = syntax_hidden.clone();
+            let fm_t = frontmatter_hidden.clone();
+            table.connect_tag_added(move |tbl, added| {
+                if added == &dim_t || added == &syn_t || added == &fm_t {
+                    return;
+                }
+                let size = tbl.size();
+                if size >= 3 {
+                    dim_t.set_priority(size - 3);
+                    syn_t.set_priority(size - 2);
+                    fm_t.set_priority(size - 1);
+                }
+            });
+        }
+
         Self {
             syntax_hidden,
+            frontmatter_hidden,
             h1,
             h2,
             h3,
@@ -155,6 +216,7 @@ impl LivePreviewTags {
         let end = buf.end_iter();
         for tag in [
             &self.syntax_hidden,
+            &self.frontmatter_hidden,
             &self.h1,
             &self.h2,
             &self.h3,
@@ -285,7 +347,7 @@ impl MarkdownEditor {
             .build();
         buffer.tag_table().add(&dim_tag);
 
-        let lp_tags = LivePreviewTags::register(&buffer.tag_table(), initial_prefs.is_dark);
+        let lp_tags = LivePreviewTags::register(&buffer.tag_table(), &dim_tag, initial_prefs.is_dark);
         let cached_spans: Rc<RefCell<Vec<LivePreviewSpan>>> = Rc::new(RefCell::new(Vec::new()));
         let vault_index: Rc<RefCell<Option<VaultIndex>>> = Rc::new(RefCell::new(None));
         let ac_state: Rc<RefCell<AutocompleteState>> =
@@ -827,7 +889,13 @@ fn apply_live_preview_tags(
         let e_it = buf.iter_at_offset(span.end_char as i32);
 
         match span.kind {
-            LivePreviewKind::FrontmatterBlock | LivePreviewKind::SyntaxMarker => {
+            LivePreviewKind::FrontmatterBlock => {
+                let cursor_on_span = cursor_line >= span.start_line && cursor_line <= span.end_line;
+                if !cursor_on_span {
+                    buf.apply_tag(&tags.frontmatter_hidden, &s_it, &e_it);
+                }
+            }
+            LivePreviewKind::SyntaxMarker => {
                 // Reveal raw Markdown syntax markers when the cursor sits inside that span's line(s)!
                 let cursor_on_span = cursor_line >= span.start_line && cursor_line <= span.end_line;
                 if !cursor_on_span {
@@ -853,20 +921,31 @@ fn refresh_syntax_visibility_for_cursor_line(
     tags: &LivePreviewTags,
     spans: &[LivePreviewSpan],
 ) {
-    buf.remove_tag(&tags.syntax_hidden, &buf.start_iter(), &buf.end_iter());
+    let start = buf.start_iter();
+    let end = buf.end_iter();
+    buf.remove_tag(&tags.syntax_hidden, &start, &end);
+    buf.remove_tag(&tags.frontmatter_hidden, &start, &end);
     let cursor_line = buf.iter_at_mark(&buf.get_insert()).line().max(0) as usize;
 
     for span in spans {
-        if matches!(
-            span.kind,
-            LivePreviewKind::FrontmatterBlock | LivePreviewKind::SyntaxMarker
-        ) {
-            let cursor_on_span = cursor_line >= span.start_line && cursor_line <= span.end_line;
-            if !cursor_on_span {
-                let s_it = buf.iter_at_offset(span.start_char as i32);
-                let e_it = buf.iter_at_offset(span.end_char as i32);
-                buf.apply_tag(&tags.syntax_hidden, &s_it, &e_it);
+        match span.kind {
+            LivePreviewKind::FrontmatterBlock => {
+                let cursor_on_span = cursor_line >= span.start_line && cursor_line <= span.end_line;
+                if !cursor_on_span {
+                    let s_it = buf.iter_at_offset(span.start_char as i32);
+                    let e_it = buf.iter_at_offset(span.end_char as i32);
+                    buf.apply_tag(&tags.frontmatter_hidden, &s_it, &e_it);
+                }
             }
+            LivePreviewKind::SyntaxMarker => {
+                let cursor_on_span = cursor_line >= span.start_line && cursor_line <= span.end_line;
+                if !cursor_on_span {
+                    let s_it = buf.iter_at_offset(span.start_char as i32);
+                    let e_it = buf.iter_at_offset(span.end_char as i32);
+                    buf.apply_tag(&tags.syntax_hidden, &s_it, &e_it);
+                }
+            }
+            _ => {}
         }
     }
 }
@@ -1142,3 +1221,68 @@ fn schedule_typewriter_scroll(view: &sourceview5::View, buf: &gtk::TextBuffer) {
         }
     });
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sample_vault_live_preview_layout_and_hit_testing_never_aborts() {
+        if gtk::init().is_err() {
+            // Headless environment without X11/Wayland display server; CI runs under `xvfb-run -a`.
+            return;
+        }
+
+        let editor = MarkdownEditor::new(|_| {}, |_| {});
+        let scroller = gtk::ScrolledWindow::new();
+        scroller.set_child(Some(&editor.view));
+
+        let win = gtk::Window::builder()
+            .default_width(960)
+            .default_height(720)
+            .child(&scroller)
+            .build();
+        win.present();
+
+        let vault_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/sample-vault");
+        let vault = loom_core::Vault::open(&vault_root).expect("open sample vault");
+        editor.set_vault_index(Some(vault.index.clone()));
+
+        let ctx = glib::MainContext::default();
+
+        for entry in &vault.entries {
+            let content = loom_core::read_text_file(&entry.path).expect("read markdown entry");
+            editor.load_text(&content);
+
+            // Let GtkSourceView syntax highlighting and GtkTextLayout / PangoLayout settle.
+            for _ in 0..40 {
+                if !ctx.iteration(false) {
+                    break;
+                }
+            }
+
+            // Sweep hit-testing across every Y coordinate (including `pixels_below_lines` gaps and
+            // below the last paragraph, which previously triggered GTK's invisible-byte-index bug).
+            for by in (-20..1400).step_by(3) {
+                for bx in [0, 48, 220, 520] {
+                    let _ = editor.view.iter_at_location(bx, by);
+                }
+            }
+
+            // Sweep cursor across every line in the buffer to test active-line syntax/YAML reveal.
+            let line_count = editor.buffer.line_count();
+            for line in 0..line_count {
+                if let Some(it) = editor.buffer.iter_at_line(line) {
+                    editor.buffer.place_cursor(&it);
+                    let _ = editor.view.iter_location(&it);
+                }
+            }
+
+            while ctx.iteration(false) {}
+        }
+
+        win.close();
+    }
+}
+

@@ -16,12 +16,15 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Linux GTK4 / Libadwaita / GtkSourceView5 / Desktop validators
+      - name: Install Linux GTK4 / Libadwaita / GtkSourceView5 / Xvfb / Validators
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential \
             pkg-config \
+            xvfb \
+            xauth \
+            dbus-x11 \
             desktop-file-utils \
             appstream \
             libgtk-4-dev \
@@ -36,25 +39,25 @@ jobs:
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2
 
-      - name: Run loom-core unit & export integration tests
+      - name: Run workspace unit & GTK4 integration tests (under Xvfb)
         run: |
           set +e
-          cargo test -p loom-core --all-targets --color=never > /tmp/loom-test.log 2>&1
+          xvfb-run -a cargo test --workspace --all-targets --color=never > /tmp/loom-test.log 2>&1
           status=$?
           cat /tmp/loom-test.log
           if [ $status -ne 0 ]; then
             python3 -c '
           data = open("/tmp/loom-test.log", errors="replace").read()[-3500:]
           esc = data.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-          print(f"::error title=loom-core test failure::{esc}")
+          print(f"::error title=workspace test failure::{esc}")
           '
             exit $status
           fi
 
-      - name: Build entire workspace (loom-core + loom-app)
+      - name: Build & smoke-launch loom GUI with examples/sample-vault (under Xvfb)
         run: |
           set +e
-          cargo build --workspace --all-targets --color=never > /tmp/loom-build.log 2>&1
+          cargo build --workspace --color=never > /tmp/loom-build.log 2>&1
           status=$?
           cat /tmp/loom-build.log
           if [ $status -ne 0 ]; then
@@ -64,6 +67,20 @@ jobs:
           print(f"::error title=workspace build failure::{esc}")
           '
             exit $status
+          fi
+
+          # Launch real GTK4/Libadwaita app opening examples/sample-vault for 4s under Xvfb.
+          # Exit code 124 from `timeout` means it stayed alive and rendered cleanly without crashing!
+          timeout 4 xvfb-run -a env GSK_RENDERER=cairo ./target/debug/loom examples/sample-vault > /tmp/loom-smoke.log 2>&1
+          smoke_rc=$?
+          cat /tmp/loom-smoke.log
+          if [ $smoke_rc -ne 124 ] || grep -Eq "Gtk-ERROR|byte index off the end of the line" /tmp/loom-smoke.log; then
+            python3 -c '
+          data = open("/tmp/loom-smoke.log", errors="replace").read()[-3500:]
+          esc = data.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+          print(f"::error title=loom GUI smoke-launch failure (rc='"$smoke_rc"')::{esc}")
+          '
+            exit 1
           fi
 
       - name: Validate Freedesktop & AppStream metadata

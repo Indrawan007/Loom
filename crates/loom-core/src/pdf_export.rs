@@ -296,6 +296,15 @@ pub fn render_native_pdf_bytes(book: &CompiledBook) -> Result<Vec<u8>> {
         }
     }
 
+    // The built-in PDF fonts only support WinAnsi; refuse to silently corrupt prose.
+    for ch in all_pages.iter().flat_map(|page| page.ops.iter()).flat_map(|op| op.text.chars()) {
+        if !matches!(ch, '\n' | '\r' | '\t' | '€' | '…' | '‘' | '’' | '“' | '”' | '•' | '✦' | '❦' | '–' | '—')
+            && !((' '..='~').contains(&ch) || ('\u{00a0}'..='\u{00ff}').contains(&ch)) {
+            return Err(crate::error::LoomError::Export(format!(
+                "PDF bawaan tidak mendukung karakter ‘{ch}’. Instal Typst untuk ekspor Unicode."
+            )));
+        }
+    }
     Ok(encode_pdf_document(&all_pages, &spec))
 }
 

@@ -1523,6 +1523,17 @@ mod tests {
     use crate::storage::write_atomic;
 
     #[test]
+    fn native_pdf_rejects_unsupported_unicode_instead_of_corrupting_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut vault = Vault::init_new(dir.path(), "Unicode").unwrap();
+        vault.create_scene(Some("Bab-01"), "Cerita 漢字").unwrap();
+        let options = CompileOptions::from_vault(&vault);
+        let book = compile_vault(&vault, &options).unwrap();
+        let err = crate::pdf_export::render_native_pdf_bytes(&book).unwrap_err();
+        assert!(err.to_string().contains("Typst"));
+    }
+
+    #[test]
     fn cleans_wikilinks_aliases_hashtags_and_author_notes() {
         let raw = "---\ntitle: Kapal Terakhir\nnotes: Rahasia penulis jangan diekspor!\n---\n\n# Kapal Terakhir\n\n[[Arya Wijaya|Arya]] tiba di [[Pelabuhan Kabut#Dermaga Tujuh]] membawa [[Kompas Abu]] #artefak.\n";
         let cleaned = sanitize_manuscript_prose(raw, "Kapal Terakhir", true);

@@ -96,7 +96,7 @@ impl Vault {
         sort_entries(&mut entries, &config.binder.manuscript_order, &config.binder.chapter_order);
 
         let index = VaultIndex::open(&canonical_root)?;
-        let _ = index.rebuild_all(&entries);
+        index.rebuild_all(&entries)?;
 
         let manuscript_words: usize = entries
             .iter()
@@ -119,6 +119,9 @@ impl Vault {
     /// Scaffolds a brand-new Loom Vault directory structure with starter files.
     pub fn init_new(root: impl AsRef<Path>, book_title: &str) -> Result<Self> {
         let root_path = root.as_ref();
+        if root_path.join(LOOM_DIR_NAME).join("project.toml").exists() {
+            return Err(LoomError::Io { path: root_path.to_path_buf(), source: std::io::Error::new(std::io::ErrorKind::AlreadyExists, "Vault sudah memiliki konfigurasi proyek") });
+        }
         fs::create_dir_all(root_path).map_err(|source| LoomError::Io {
             path: root_path.to_path_buf(),
             source,
@@ -175,11 +178,11 @@ impl Vault {
     pub fn reload(&mut self) -> Result<()> {
         let mut entries = Vec::new();
         scan_markdown_dir(&self.root, &self.root, &mut entries)?;
-        if let Ok(Some(cfg)) = ProjectConfig::load(&self.root) {
+        if let Some(cfg) = ProjectConfig::load(&self.root)? {
             self.config = cfg;
         }
         sort_entries(&mut entries, &self.config.binder.manuscript_order, &self.config.binder.chapter_order);
-        let _ = self.index.rebuild_all(&entries);
+        self.index.rebuild_all(&entries)?;
         self.entries = entries;
         self.refresh_daily_progress();
         Ok(())
@@ -207,7 +210,11 @@ impl Vault {
         if title.is_empty() {
             return Err(LoomError::EmptyFileName);
         }
-        let mut chapters = self.manuscript_chapters();
+        let visible_chapters = self.manuscript_chapters();
+        let mut chapters = self.config.binder.chapter_order.clone();
+        for chapter in &visible_chapters {
+            if !chapters.contains(chapter) { chapters.push(chapter.clone()); }
+        }
         let manuscript = self.root.join("Manuscript");
         let mut number = chapters.len() + 1;
         let folder = loop {
@@ -262,11 +269,12 @@ impl Vault {
 
         // Snapshot the displayed order, including previously unlisted scenes, before appending.
         if let Some(id) = scene_ulid {
-            self.config.binder.manuscript_order = self.entries.iter()
-                .filter(|e| e.section == VaultSection::Manuscript)
-                .map(VaultEntry::stable_key)
-                .collect();
-            self.config.binder.manuscript_order.push(id);
+            let mut order = self.config.binder.manuscript_order.clone();
+            for entry in self.entries.iter().filter(|e| e.section == VaultSection::Manuscript) {
+                if order_index(&order, entry) == usize::MAX { order.push(entry.stable_key()); }
+            }
+            order.push(id);
+            self.config.binder.manuscript_order = order;
             self.config.save(&self.root)?;
         }
 
@@ -287,7 +295,20 @@ impl Vault {
             category.trim()
         };
 
-        let folder = self.root.join("Worldbuilding").join(clean_cat);
+        let category_path = Path::new(clean_cat);
+        if category_path.components().any(|c| !matches!(c, std::path::Component::Normal(_))) {
+            return Err(LoomError::InvalidVaultPath(category_path.to_path_buf()));
+        }
+        let folder = self.root.join("Worldbuilding").join(category_path);
+        // Reject symlinks which would redirect a new note outside the vault.
+        let mut current = self.root.join("Worldbuilding");
+        if current.is_symlink() { return Err(LoomError::InvalidVaultPath(current)); }
+        for component in category_path.components() {
+            current.push(component);
+            if current.is_symlink() {
+                return Err(LoomError::InvalidVaultPath(current));
+            }
+        }
         fs::create_dir_all(&folder).map_err(|source| LoomError::Io {
             path: folder.clone(),
             source,
@@ -349,11 +370,7 @@ impl Vault {
             return Ok(false);
         };
 
-        // Ensure ULIDs on manuscript scenes so custom order survives external file renames!
-        for p in &ms_paths {
-            let _ = self.ensure_entry_ulid(p);
-        }
-
+        // Do not rewrite open documents merely to reorder; existing IDs or paths are stable keys.
         let mut ordered_keys: Vec<String> = self
             .entries
             .iter()
@@ -433,6 +450,23 @@ impl Vault {
             .collect()
     }
 
+    fn preserve_binder_order(&mut self) -> Result<()> {
+        let mut config = self.config.clone();
+        for chapter in self.manuscript_chapters() {
+            if !config.binder.chapter_order.contains(&chapter) {
+                config.binder.chapter_order.push(chapter);
+            }
+        }
+        for entry in self.entries.iter().filter(|e| e.section == VaultSection::Manuscript) {
+            if order_index(&config.binder.manuscript_order, entry) == usize::MAX {
+                config.binder.manuscript_order.push(entry.stable_key());
+            }
+        }
+        config.save(&self.root)?;
+        self.config = config;
+        Ok(())
+    }
+
     /// Soft-deletes `path` into `.loom/trash/` and reloads the Vault.
     pub fn move_entry_to_trash(&mut self, path: &Path) -> Result<TrashRecord> {
         let title = self
@@ -440,6 +474,7 @@ impl Vault {
             .map(|e| e.display_title.clone())
             .unwrap_or_else(|| humanize_stem(path));
 
+        self.preserve_binder_order()?;
         let record = move_file_to_trash(&self.root, path, &title)?;
         self.reload()?;
         let _ = self.daily_tracker.save(&self.root);
@@ -454,6 +489,7 @@ impl Vault {
         if scenes.is_empty() {
             return Err(LoomError::InvalidVaultPath(self.root.join("Manuscript").join(chapter)));
         }
+        self.preserve_binder_order()?;
         let mut records: Vec<TrashRecord> = Vec::new();
         for (path, title) in scenes {
             match move_file_to_trash(&self.root, &path, &title) {
@@ -685,7 +721,8 @@ fn scan_markdown_dir(root: &Path, current: &Path, out: &mut Vec<VaultEntry>) -> 
         if path.is_dir() {
             scan_markdown_dir(root, &path, out)?;
         } else if path.is_file() && is_markdown_file(&path) {
-            if let Ok(raw) = read_text_file(&path) {
+            {
+                let raw = read_text_file(&path)?;
                 let rel_path = path.strip_prefix(root).unwrap_or(&path).to_path_buf();
                 let (section, group) = classify_rel_path(&rel_path);
                 let fallback_title = humanize_stem(&path);
@@ -865,6 +902,33 @@ fn unique_markdown_path(folder: &Path, stem: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn restoring_after_new_content_keeps_original_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut v = Vault::init_new(dir.path(), "Order").unwrap();
+        let first = v.scenes_in_chapter("Bab-01")[0].path.clone();
+        let second = v.create_scene(Some("Bab-01"), "Second").unwrap();
+        let old = v.move_entry_to_trash(&first).unwrap();
+        let third = v.create_scene(Some("Bab-01"), "Third").unwrap();
+        v.restore_from_trash(&old.id).unwrap();
+        let paths: Vec<_> = v.scenes_in_chapter("Bab-01").iter().map(|e| e.path.clone()).collect();
+        assert_eq!(paths, vec![first, second, third]);
+        let trashed = v.move_chapter_to_trash("Bab-01").unwrap();
+        v.create_chapter("Later").unwrap();
+        for item in trashed { v.restore_from_trash(&item.id).unwrap(); }
+        assert_eq!(v.manuscript_chapters()[0], "Bab-01");
+    }
+
+    #[test]
+    fn reject_worldbuilding_path_escape_and_existing_vault_init() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut v = Vault::init_new(dir.path(), "Original").unwrap();
+        assert!(v.create_worldbuilding_note("../outside", "X").is_err());
+        assert!(v.create_worldbuilding_note("/tmp/outside", "X").is_err());
+        assert!(Vault::init_new(dir.path(), "Overwrite").is_err());
+        assert_eq!(Vault::open(dir.path()).unwrap().config.book.title, "Original");
+    }
 
     #[test]
     fn trash_chapter_restores_scenes_and_preserves_title_and_order() {

@@ -95,6 +95,7 @@ pub enum AppMsg {
     AutoSaveTick(u64),
     /// Immediately writes any pending buffer modifications atomically (`Ctrl+S` or file switch).
     SaveNow,
+    RequestQuit,
     /// Triggered when the user edits Status, POV, Synopsis, or Author Notes in Right Inspector.
     InspectorMetadataEdited,
     /// Adds or updates a custom YAML Frontmatter key-value property from the Properties Table UI.
@@ -500,6 +501,7 @@ pub struct App {
 
     vault: Option<Vault>,
     watcher: Option<VaultWatcher>,
+    disk_baselines: HashMap<PathBuf, String>,
 
     manuscript_items: FactoryVecDeque<BinderItem>,
     worldbuilding_items: FactoryVecDeque<BinderItem>,
@@ -1183,6 +1185,32 @@ impl App {
         self.rebuild_snapshots_list();
     }
 
+    /// Do not overwrite a document that changed (or vanished) since this editor loaded it.
+    fn checked_document_write(&mut self, path: &Path, text: &str) -> bool {
+        let Some(baseline) = self.disk_baselines.get(path) else {
+            self.notify_toast("Penyimpanan dibatalkan: versi awal berkas tidak tersedia. Salin perubahan sebelum memuat ulang.");
+            return false;
+        };
+        match read_text_file(path) {
+            Ok(current) if current == *baseline => {},
+            _ => {
+                self.notify_toast("Berkas berubah atau dihapus di luar Loom. Penulisan dibatalkan; salin perubahan lokal sebelum memuat ulang.");
+                return false;
+            }
+        }
+        self.mark_internal_write();
+        match write_atomic(path, text) {
+            Ok(()) => {
+                self.disk_baselines.insert(path.to_path_buf(), text.to_string());
+                true
+            }
+            Err(err) => {
+                self.notify_toast(&format!("Gagal menyimpan berkas: {err}"));
+                false
+            }
+        }
+    }
+
     fn flush_all_pending_saves(&mut self, sender: &ComponentSender<Self>) -> bool {
         let mut ok = true;
 
@@ -1202,22 +1230,16 @@ impl App {
         if self.is_dirty {
             if let Some(path) = self.active_file.clone() {
                 let text = self.editor.current_text();
-                self.mark_internal_write();
-                match write_atomic(&path, &text) {
-                    Ok(()) => {
-                        if let Some(vault) = &mut self.vault {
-                            vault.update_entry_from_content(&path, &text);
-                            vault.save_daily_progress();
-                        }
-                        self.apply_active_metadata_from_vault(&path, sender);
-                        self.sync_binder_item_meta_for(&path);
-                        self.is_dirty = false;
+                if self.checked_document_write(&path, &text) {
+                    if let Some(vault) = &mut self.vault {
+                        vault.update_entry_from_content(&path, &text);
+                        vault.save_daily_progress();
                     }
-                    Err(err) => {
-                        tracing::error!("Failed saving document: {err}");
-                        self.notify_toast(&format!("Gagal menyimpan berkas: {err}"));
-                        ok = false;
-                    }
+                    self.apply_active_metadata_from_vault(&path, sender);
+                    self.sync_binder_item_meta_for(&path);
+                    self.is_dirty = false;
+                } else {
+                    ok = false;
                 }
             } else {
                 self.is_dirty = false;
@@ -1237,53 +1259,34 @@ impl App {
         };
 
         let text = self.split_editor.current_text();
-        self.mark_internal_write();
-        match write_atomic(&split_path, &text) {
-            Ok(()) => {
-                if let Some(vault) = &mut self.vault {
-                    vault.update_entry_from_content(&split_path, &text);
-                    vault.save_daily_progress();
-                }
-                self.split_dirty = false;
-                self.sync_binder_item_meta_for(&split_path);
-                self.rebuild_backlinks_and_tags();
-                if self.active_file.as_deref() == Some(split_path.as_path()) && !self.is_dirty {
-                    self.editor.sync_text_preserving_cursor(&text);
-                }
-                true
-            }
-            Err(err) => {
-                self.notify_toast(&format!("Gagal menyimpan berkas Split View: {err}"));
-                false
-            }
+        if !self.checked_document_write(&split_path, &text) { return false; }
+        if let Some(vault) = &mut self.vault {
+            vault.update_entry_from_content(&split_path, &text);
+            vault.save_daily_progress();
         }
+        self.split_dirty = false;
+        self.sync_binder_item_meta_for(&split_path);
+        self.rebuild_backlinks_and_tags();
+        true
     }
 
     fn flush_scrivenings_scene(&mut self, path: &Path, sender: &ComponentSender<Self>) -> bool {
         let Some(slot) = self.scrivenings.slot_by_path(path) else {
-            self.scrivenings_dirty.remove(path);
-            return true;
+            self.notify_toast("Adegan belum tersimpan tidak tersedia; simpan dibatalkan.");
+            return false;
         };
         let text = slot.editor.current_text();
-        self.mark_internal_write();
-        match write_atomic(path, &text) {
-            Ok(()) => {
-                if let Some(vault) = &mut self.vault {
-                    vault.update_entry_from_content(path, &text);
-                    vault.save_daily_progress();
-                }
-                self.scrivenings_dirty.remove(path);
-                self.sync_binder_item_meta_for(path);
-                if self.active_file.as_deref() == Some(path) {
-                    self.apply_active_metadata_from_vault(path, sender);
-                }
-                true
-            }
-            Err(err) => {
-                self.notify_toast(&format!("Gagal menyimpan adegan: {err}"));
-                false
-            }
+        if !self.checked_document_write(path, &text) { return false; }
+        if let Some(vault) = &mut self.vault {
+            vault.update_entry_from_content(path, &text);
+            vault.save_daily_progress();
         }
+        self.scrivenings_dirty.remove(path);
+        self.sync_binder_item_meta_for(path);
+        if self.active_file.as_deref() == Some(path) {
+            self.apply_active_metadata_from_vault(path, sender);
+        }
+        true
     }
 
     fn mutate_active_frontmatter<F>(&mut self, sender: &ComponentSender<Self>, mutator: F)
@@ -3830,8 +3833,8 @@ impl SimpleComponent for App {
         {
             let tx_close = sender.input_sender().clone();
             root.connect_close_request(move |_| {
-                let _ = tx_close.send(AppMsg::SaveNow);
-                glib::Propagation::Proceed
+                let _ = tx_close.send(AppMsg::RequestQuit);
+                glib::Propagation::Stop
             });
         }
 
@@ -3983,6 +3986,7 @@ impl SimpleComponent for App {
             split_picker_pop,
             vault: None,
             watcher: None,
+            disk_baselines: HashMap::new(),
             manuscript_items,
             worldbuilding_items,
             backlinks_items,
@@ -4103,7 +4107,7 @@ impl SimpleComponent for App {
             }
 
             AppMsg::InitVaultAt(path) => {
-                self.flush_all_pending_saves(&sender);
+                if !self.flush_all_pending_saves(&sender) { return; }
                 self.scrivenings.clear();
                 self.scrivenings_chapter = None;
                 self.show_split_view = false;
@@ -4119,6 +4123,7 @@ impl SimpleComponent for App {
                     Ok(vault) => {
                         let first_doc = vault.entries.first().map(|e| e.path.clone());
                         self.vault = Some(vault);
+                        self.disk_baselines.clear();
                         self.attach_vault_index_to_editors();
                         self.start_vault_watcher(&sender);
                         self.active_file = None;
@@ -4138,7 +4143,7 @@ impl SimpleComponent for App {
             }
 
             AppMsg::LoadVault(path) => {
-                self.flush_all_pending_saves(&sender);
+                if !self.flush_all_pending_saves(&sender) { return; }
                 self.scrivenings.clear();
                 self.scrivenings_chapter = None;
                 self.show_corkboard = false;
@@ -4152,6 +4157,7 @@ impl SimpleComponent for App {
                         let loaded_appearance = vault.config.appearance.clone();
                         let first_doc = vault.entries.first().map(|e| e.path.clone());
                         self.vault = Some(vault);
+                        self.disk_baselines.clear();
                         self.appearance = loaded_appearance;
                         self.locale = UiLocale::from_code(&self.appearance.ui_locale);
                         self.apply_all_editor_prefs();
@@ -4188,7 +4194,7 @@ impl SimpleComponent for App {
             }
 
             AppMsg::ReloadVault => {
-                self.flush_all_pending_saves(&sender);
+                if !self.flush_all_pending_saves(&sender) { return; }
                 if let Some(vault) = &mut self.vault {
                     match vault.reload() {
                         Ok(()) => {
@@ -4211,12 +4217,34 @@ impl SimpleComponent for App {
             }
 
             AppMsg::ExternalFilesChanged(changed_paths) => {
+                if !changed_paths.is_empty() && changed_paths.iter().all(|path| {
+                    self.disk_baselines.get(path).is_some_and(|baseline| {
+                        read_text_file(path).is_ok_and(|text| text == *baseline)
+                    })
+                }) { return; }
                 let Some(vault) = &mut self.vault else {
                     return;
                 };
                 if vault.reload().is_ok() {
                     self.attach_vault_index_to_editors();
                     self.rebuild_binder_lists(&sender);
+
+                    for path in &changed_paths {
+                        if self.split_file.as_ref() == Some(path) && !self.split_dirty {
+                            if let Ok(raw) = read_text_file(path) {
+                                self.split_editor.sync_text_preserving_cursor(&raw);
+                                self.disk_baselines.insert(path.clone(), raw);
+                            }
+                        }
+                        if !self.scrivenings_dirty.contains_key(path) {
+                            if let Some(slot) = self.scrivenings.slot_by_path(path) {
+                                if let Ok(raw) = read_text_file(path) {
+                                    slot.editor.sync_text_preserving_cursor(&raw);
+                                    self.disk_baselines.insert(path.clone(), raw);
+                                }
+                            }
+                        }
+                    }
 
                     // Reload active file cleanly if it was modified externally and has no unsaved local edits
                     if let Some(active) = self.active_file.clone() {
@@ -4225,6 +4253,7 @@ impl SimpleComponent for App {
                             if !self.is_dirty && self.scrivenings_chapter.is_none() {
                                 if let Ok(disk_raw) = read_text_file(&active) {
                                     self.editor.sync_text_preserving_cursor(&disk_raw);
+                                    self.disk_baselines.insert(active.clone(), disk_raw);
                                 }
                             } else {
                                 self.notify_toast(
@@ -4248,7 +4277,11 @@ impl SimpleComponent for App {
                     return;
                 }
 
-                self.flush_all_pending_saves(&sender);
+                if !self.flush_all_pending_saves(&sender) { return; }
+                if self.split_file.as_deref() == Some(path.as_path()) {
+                    self.split_file = None;
+                    self.show_split_view = false;
+                }
                 self.show_corkboard = false;
                 self.scrivenings.clear();
                 self.scrivenings_chapter = None;
@@ -4256,6 +4289,7 @@ impl SimpleComponent for App {
                 match read_text_file(&path) {
                     Ok(content) => {
                         self.editor.load_text(&content);
+                        self.disk_baselines.insert(path.clone(), content.clone());
                         if let Some(vault) = &mut self.vault {
                             vault.update_entry_from_content(&path, &content);
                         }
@@ -4272,10 +4306,16 @@ impl SimpleComponent for App {
             }
 
             AppMsg::OpenInSplitView(path) => {
-                self.flush_split_document();
+                if self.active_file.as_deref() == Some(path.as_path())
+                    || self.scrivenings.slot_by_path(&path).is_some() {
+                    self.notify_toast("Berkas sudah terbuka di editor utama; pilih referensi lain.");
+                    return;
+                }
+                if !self.flush_split_document() { return; }
                 match read_text_file(&path) {
                     Ok(content) => {
                         self.split_editor.load_text(&content);
+                        self.disk_baselines.insert(path.clone(), content.clone());
                         self.split_title = self
                             .vault
                             .as_ref()
@@ -4299,7 +4339,7 @@ impl SimpleComponent for App {
 
             AppMsg::ToggleSplitView => {
                 if self.show_split_view {
-                    self.flush_split_document();
+                    if !self.flush_split_document() { return; }
                     self.show_split_view = false;
                 } else {
                     self.show_split_view = true;
@@ -4320,7 +4360,7 @@ impl SimpleComponent for App {
             }
 
             AppMsg::CloseSplitView => {
-                self.flush_split_document();
+                if !self.flush_split_document() { return; }
                 self.show_split_view = false;
             }
 
@@ -4350,7 +4390,7 @@ impl SimpleComponent for App {
             }
 
             AppMsg::OpenChapterScrivenings(chapter_group) => {
-                self.flush_all_pending_saves(&sender);
+                if !self.flush_all_pending_saves(&sender) { return; }
                 self.show_corkboard = false;
                 let prefs = self.current_editor_prefs();
 
@@ -4364,6 +4404,18 @@ impl SimpleComponent for App {
                         return;
                     }
                     let first = scenes[0].path.clone();
+                    if self.split_file.as_ref().is_some_and(|p| scenes.iter().any(|scene| &scene.path == p)) {
+                        self.split_file = None;
+                        self.show_split_view = false;
+                    }
+                    for scene in &scenes {
+                        if let Ok(raw) = read_text_file(&scene.path) {
+                            self.disk_baselines.insert(scene.path.clone(), raw);
+                        } else {
+                            self.notify_toast("Gagal membaca adegan; bab tidak dibuka.");
+                            return;
+                        }
+                    }
                     let chapter_display = self.chapter_display(&chapter_group);
                     self.scrivenings.load_chapter(
                         &chapter_group,
@@ -4488,7 +4540,13 @@ impl SimpleComponent for App {
 
             AppMsg::AutoSaveTick(scheduled_rev) => {
                 if self.is_dirty && self.edit_revision == scheduled_rev {
-                    self.flush_all_pending_saves(&sender);
+                    if !self.flush_all_pending_saves(&sender) { return; }
+                }
+            }
+
+            AppMsg::RequestQuit => {
+                if self.flush_all_pending_saves(&sender) {
+                    self.main_window.destroy();
                 }
             }
 
@@ -4679,7 +4737,7 @@ impl SimpleComponent for App {
             }
 
             AppMsg::CreateChapter(title) => {
-                self.flush_all_pending_saves(&sender);
+                if !self.flush_all_pending_saves(&sender) { return; }
                 self.mark_internal_write();
                 let Some(vault) = &mut self.vault else { return; };
                 match vault.create_chapter(&title) {
@@ -4695,7 +4753,7 @@ impl SimpleComponent for App {
             }
 
             AppMsg::CreateScene { chapter, title } => {
-                self.flush_all_pending_saves(&sender);
+                if !self.flush_all_pending_saves(&sender) { return; }
                 self.mark_internal_write();
                 let Some(vault) = &mut self.vault else {
                     return;
@@ -4716,7 +4774,7 @@ impl SimpleComponent for App {
             }
 
             AppMsg::CreateLoreNote { category, title } => {
-                self.flush_all_pending_saves(&sender);
+                if !self.flush_all_pending_saves(&sender) { return; }
                 self.mark_internal_write();
                 let Some(vault) = &mut self.vault else {
                     return;
@@ -4740,7 +4798,7 @@ impl SimpleComponent for App {
                 target,
                 open_in_split,
             } => {
-                self.flush_all_pending_saves(&sender);
+                if !self.flush_all_pending_saves(&sender) { return; }
                 let clean = target.trim();
                 if clean.is_empty() {
                     return;
@@ -4799,7 +4857,7 @@ impl SimpleComponent for App {
             }
 
             AppMsg::ReorderManuscript { dragged, target } => {
-                self.flush_all_pending_saves(&sender);
+                if !self.flush_all_pending_saves(&sender) { return; }
                 self.mark_internal_write();
                 let changed = if let Some(vault) = &mut self.vault {
                     vault.reorder_manuscript_entry(&dragged, &target)
@@ -4827,7 +4885,7 @@ impl SimpleComponent for App {
             }
 
             AppMsg::MoveManuscriptOffset { path, offset } => {
-                self.flush_all_pending_saves(&sender);
+                if !self.flush_all_pending_saves(&sender) { return; }
                 self.mark_internal_write();
                 let changed = if let Some(vault) = &mut self.vault {
                     vault.move_manuscript_entry_by_offset(&path, offset)
@@ -4922,7 +4980,7 @@ impl SimpleComponent for App {
             }
 
             AppMsg::RestoreFromTrash(trash_id) => {
-                self.flush_all_pending_saves(&sender);
+                if !self.flush_all_pending_saves(&sender) { return; }
                 self.mark_internal_write();
                 let res = if let Some(vault) = &mut self.vault {
                     vault.restore_from_trash(&trash_id)
@@ -4943,7 +5001,7 @@ impl SimpleComponent for App {
             }
 
             AppMsg::TakeSnapshot(opt_label) => {
-                self.flush_all_pending_saves(&sender);
+                if !self.flush_all_pending_saves(&sender) { return; }
                 self.mark_internal_write();
                 let Some(active_path) = self.active_file.clone() else {
                     return;
@@ -4953,7 +5011,6 @@ impl SimpleComponent for App {
                 };
 
                 if let Some(vault) = &mut self.vault {
-                    let _ = vault.ensure_entry_ulid(&active_path);
                     let label = opt_label.unwrap_or_else(|| "Snapshot Manual".to_string());
                     match vault.take_snapshot(&active_path, &content, label) {
                         Ok(rec) => {
@@ -4968,7 +5025,7 @@ impl SimpleComponent for App {
             }
 
             AppMsg::RestoreSnapshot(snapshot_id) => {
-                self.flush_all_pending_saves(&sender);
+                if !self.flush_all_pending_saves(&sender) { return; }
                 self.mark_internal_write();
                 let Some(active_path) = self.active_file.clone() else {
                     return;
@@ -4983,6 +5040,7 @@ impl SimpleComponent for App {
 
                 match res {
                     Ok(restored_content) => {
+                        self.disk_baselines.insert(active_path.clone(), restored_content.clone());
                         if self.scrivenings_chapter.is_some() {
                             if let Some(slot) = self.scrivenings.slot_by_path(&active_path) {
                                 slot.editor.load_text(&restored_content);
@@ -5113,7 +5171,7 @@ impl SimpleComponent for App {
                 if self.vault.is_none() {
                     return;
                 }
-                self.flush_all_pending_saves(&sender);
+                if !self.flush_all_pending_saves(&sender) { return; }
                 self.show_corkboard = !self.show_corkboard;
                 if self.show_corkboard {
                     self.refresh_corkboard_if_open(&sender);
@@ -5126,7 +5184,7 @@ impl SimpleComponent for App {
                 if self.vault.is_none() {
                     return;
                 }
-                self.flush_all_pending_saves(&sender);
+                if !self.flush_all_pending_saves(&sender) { return; }
                 self.corkboard_filter = Some(chapter);
                 self.show_corkboard = true;
                 self.refresh_corkboard_if_open(&sender);
@@ -5138,16 +5196,27 @@ impl SimpleComponent for App {
             }
 
             AppMsg::UpdateCardSynopsis { path, synopsis } => {
-                self.flush_all_pending_saves(&sender);
+                if !self.flush_all_pending_saves(&sender) { return; }
                 self.mark_internal_write();
                 let Ok(raw) = read_text_file(&path) else {
                     return;
                 };
+                if self.disk_baselines.get(&path).is_some_and(|baseline| baseline != &raw) {
+                    self.notify_toast("Berkas berubah di luar Loom; perubahan sinopsis dibatalkan.");
+                    return;
+                }
                 let opt_syn = non_empty_trimmed(&synopsis);
                 if let Ok(updated) = update_frontmatter_in_raw(&raw, |fm| {
                     fm.synopsis = opt_syn;
                 }) {
                     if write_atomic(&path, &updated).is_ok() {
+                        self.disk_baselines.insert(path.clone(), updated.clone());
+                        if let Some(slot) = self.scrivenings.slot_by_path(&path) {
+                            slot.editor.sync_text_preserving_cursor(&updated);
+                        }
+                        if self.split_file.as_ref() == Some(&path) {
+                            self.split_editor.sync_text_preserving_cursor(&updated);
+                        }
                         if let Some(vault) = &mut self.vault {
                             vault.update_entry_from_content(&path, &updated);
                         }
@@ -5162,14 +5231,14 @@ impl SimpleComponent for App {
             }
 
             AppMsg::OpenCompilerDialog => {
-                self.flush_all_pending_saves(&sender);
+                if !self.flush_all_pending_saves(&sender) { return; }
                 if let Some(vault) = &self.vault {
                     show_compiler_dialog(&self.main_window, vault, self.locale, &sender);
                 }
             }
 
             AppMsg::OpenProjectSettingsDialog => {
-                self.flush_all_pending_saves(&sender);
+                if !self.flush_all_pending_saves(&sender) { return; }
                 if let Some(vault) = &self.vault {
                     show_project_settings_dialog(&self.main_window, vault, self.locale, &sender);
                 }
@@ -5206,7 +5275,7 @@ impl SimpleComponent for App {
             }
 
             AppMsg::CloseVault => {
-                self.flush_all_pending_saves(&sender);
+                if !self.flush_all_pending_saves(&sender) { return; }
                 self.watcher = None;
                 self.vault = None;
                 self.distraction_free = false;
@@ -5248,7 +5317,7 @@ impl SimpleComponent for App {
                 format,
                 output_path,
             } => {
-                self.flush_all_pending_saves(&sender);
+                if !self.flush_all_pending_saves(&sender) { return; }
                 self.mark_internal_write();
                 let Some(vault) = &mut self.vault else {
                     return;
@@ -5331,7 +5400,7 @@ impl SimpleComponent for App {
 
             AppMsg::ShowEditorView => {
                 if self.show_corkboard {
-                    self.flush_all_pending_saves(&sender);
+                    if !self.flush_all_pending_saves(&sender) { return; }
                     self.show_corkboard = false;
                     if self.scrivenings_chapter.is_none() && self.active_file.is_some() {
                         self.editor.grab_editor_focus();

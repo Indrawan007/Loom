@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::Result;
 use crate::project::LOOM_DIR_NAME;
 use crate::storage::{read_text_file, write_atomic};
-use crate::time_util::today_utc_date;
+
 
 const STATS_TOML_NAME: &str = "writing_stats.toml";
 
@@ -18,6 +18,9 @@ pub struct DailyWritingTracker {
     pub baseline_manuscript_words: usize,
     #[serde(default)]
     pub words_written_today: usize,
+    /// Last observed total, used to accumulate positive changes without losing today's progress.
+    #[serde(default)]
+    pub last_manuscript_words: Option<usize>,
     #[serde(default)]
     pub history: BTreeMap<String, usize>,
 }
@@ -32,7 +35,7 @@ pub struct DailyGoalSnapshot {
 impl DailyWritingTracker {
     pub fn load_or_init(vault_root: &Path, current_manuscript_words: usize) -> Result<Self> {
         let stats_path = vault_root.join(LOOM_DIR_NAME).join(STATS_TOML_NAME);
-        let today = today_utc_date();
+        let today = chrono::Local::now().format("%Y-%m-%d").to_string();
 
         let mut tracker = if stats_path.is_file() {
             let raw = read_text_file(&stats_path)?;
@@ -42,6 +45,7 @@ impl DailyWritingTracker {
         };
 
         tracker.rollover_if_needed(&today, current_manuscript_words);
+        tracker.last_manuscript_words = Some(current_manuscript_words);
         Ok(tracker)
     }
 
@@ -52,16 +56,14 @@ impl DailyWritingTracker {
     }
 
     pub fn record_manuscript_words(&mut self, current_manuscript_words: usize) {
-        let today = today_utc_date();
+        let today = chrono::Local::now().format("%Y-%m-%d").to_string();
         self.rollover_if_needed(&today, current_manuscript_words);
 
-        if current_manuscript_words < self.baseline_manuscript_words {
-            // Adjust baseline downward if an existing scene was moved to trash so new words still count.
-            self.baseline_manuscript_words = current_manuscript_words;
-        } else {
-            self.words_written_today =
-                current_manuscript_words.saturating_sub(self.baseline_manuscript_words);
-        }
+        let previous = self.last_manuscript_words.unwrap_or(current_manuscript_words);
+        self.words_written_today = self.words_written_today.saturating_add(
+            current_manuscript_words.saturating_sub(previous)
+        );
+        self.last_manuscript_words = Some(current_manuscript_words);
 
         self.history
             .insert(self.active_date.clone(), self.words_written_today);
@@ -91,6 +93,7 @@ impl DailyWritingTracker {
             self.active_date = today.to_string();
             self.baseline_manuscript_words = current_manuscript_words;
             self.words_written_today = 0;
+            self.last_manuscript_words = Some(current_manuscript_words);
         }
     }
 }
@@ -111,8 +114,12 @@ mod tests {
         assert_eq!(prog.words_today, 250);
         assert!((prog.fraction - 0.25).abs() < 1e-6);
 
+        tracker.record_manuscript_words(400);
+        assert_eq!(tracker.words_written_today, 250);
+        tracker.record_manuscript_words(450);
+        assert_eq!(tracker.words_written_today, 300);
         tracker.save(dir.path()).expect("save");
-        let reloaded = DailyWritingTracker::load_or_init(dir.path(), 750).expect("reload");
-        assert_eq!(reloaded.words_written_today, 250);
+        let reloaded = DailyWritingTracker::load_or_init(dir.path(), 450).expect("reload");
+        assert_eq!(reloaded.words_written_today, 300);
     }
 }

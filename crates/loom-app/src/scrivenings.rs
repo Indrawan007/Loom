@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use loom_core::{read_text_file, VaultEntry, VaultIndex};
+use loom_core::{VaultEntry, VaultIndex};
 use relm4::gtk;
 use relm4::gtk::prelude::*;
 use relm4::ComponentSender;
@@ -59,6 +59,7 @@ impl ScriveningsChapterView {
         chapter_name: &str,
         chapter_display: &str,
         scenes: &[&VaultEntry],
+        contents: &[String],
         prefs: EditorPrefs,
         vault_index: Option<VaultIndex>,
         sender: &ComponentSender<App>,
@@ -174,9 +175,7 @@ impl ScriveningsChapterView {
             editor.set_vault_index(vault_index.clone());
             editor.apply_prefs(prefs);
 
-            if let Ok(raw) = read_text_file(&scene_path) {
-                editor.load_text(&raw);
-            }
+            editor.load_text(&contents[idx]);
 
             let focus_ctrl = gtk::EventControllerFocus::new();
             {

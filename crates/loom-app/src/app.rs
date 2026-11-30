@@ -882,44 +882,37 @@ impl App {
             return;
         };
 
-        let mut prev_ms_group: Option<&str> = None;
-        let mut prev_wb_group: Option<&str> = None;
-
-        for entry in &vault.entries {
-            let is_active = active == Some(entry.path.as_path());
-            match entry.section {
-                VaultSection::Manuscript => {
-                    let show_group_header = prev_ms_group != Some(entry.group.as_str());
-                    prev_ms_group = Some(entry.group.as_str());
+        for chapter in vault.manuscript_chapters() {
+            let scenes = vault.scenes_in_chapter(&chapter);
+            let group_display = vault.config.binder.chapter_titles.get(&chapter)
+                .cloned().unwrap_or_else(|| humanize_group_name(&chapter));
+            if scenes.is_empty() {
+                ms_guard.push_back(BinderItemInit {
+                    path: vault.root.join("Manuscript").join(&chapter), title: String::new(),
+                    group: chapter, group_display, show_group_header: true,
+                    is_manuscript: true, is_empty_chapter: true, words: 0, status: None, is_active: false,
+                });
+            } else {
+                for (idx, entry) in scenes.iter().enumerate() {
                     ms_guard.push_back(BinderItemInit {
-                        path: entry.path.clone(),
-                        title: entry.display_title.clone(),
-                        group: entry.group.clone(),
-                        group_display: vault.config.binder.chapter_titles.get(&entry.group)
-                            .cloned().unwrap_or_else(|| humanize_group_name(&entry.group)),
-                        show_group_header,
-                        is_manuscript: true,
-                        words: entry.stats.words,
-                        status: entry.status,
-                        is_active,
-                    });
-                }
-                VaultSection::Worldbuilding => {
-                    let show_group_header = prev_wb_group != Some(entry.group.as_str());
-                    prev_wb_group = Some(entry.group.as_str());
-                    wb_guard.push_back(BinderItemInit {
-                        path: entry.path.clone(),
-                        title: entry.display_title.clone(),
-                        group: entry.group.clone(),
-                        group_display: humanize_group_name(&entry.group),
-                        show_group_header,
-                        is_manuscript: false,
-                        words: entry.stats.words,
-                        status: entry.status,
-                        is_active,
+                        path: entry.path.clone(), title: entry.display_title.clone(), group: chapter.clone(),
+                        group_display: group_display.clone(), show_group_header: idx == 0,
+                        is_manuscript: true, is_empty_chapter: false, words: entry.stats.words,
+                        status: entry.status, is_active: active == Some(entry.path.as_path()),
                     });
                 }
             }
+        }
+        let mut prev_wb_group: Option<&str> = None;
+        for entry in vault.entries.iter().filter(|e| e.section == VaultSection::Worldbuilding) {
+            let show_group_header = prev_wb_group != Some(entry.group.as_str());
+            prev_wb_group = Some(entry.group.as_str());
+            wb_guard.push_back(BinderItemInit {
+                path: entry.path.clone(), title: entry.display_title.clone(), group: entry.group.clone(),
+                group_display: humanize_group_name(&entry.group), show_group_header,
+                is_manuscript: false, is_empty_chapter: false, words: entry.stats.words,
+                status: entry.status, is_active: active == Some(entry.path.as_path()),
+            });
         }
 
         drop(ms_guard);
@@ -4408,19 +4401,25 @@ impl SimpleComponent for App {
                         self.split_file = None;
                         self.show_split_view = false;
                     }
+                    let mut contents = Vec::new();
                     for scene in &scenes {
-                        if let Ok(raw) = read_text_file(&scene.path) {
-                            self.disk_baselines.insert(scene.path.clone(), raw);
-                        } else {
-                            self.notify_toast("Gagal membaca adegan; bab tidak dibuka.");
-                            return;
+                        match read_text_file(&scene.path) {
+                            Ok(raw) => contents.push(raw),
+                            Err(err) => {
+                                self.notify_toast(&format!("Gagal membaca adegan; bab tidak dibuka: {err}"));
+                                return;
+                            }
                         }
+                    }
+                    for (scene, raw) in scenes.iter().zip(&contents) {
+                        self.disk_baselines.insert(scene.path.clone(), raw.clone());
                     }
                     let chapter_display = self.chapter_display(&chapter_group);
                     self.scrivenings.load_chapter(
                         &chapter_group,
                         &chapter_display,
                         &scenes,
+                        &contents,
                         prefs,
                         Some(vault.index.clone()),
                         &sender,

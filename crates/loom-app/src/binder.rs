@@ -15,6 +15,7 @@ pub struct BinderItemInit {
     pub group_display: String,
     pub show_group_header: bool,
     pub is_manuscript: bool,
+    pub is_empty_chapter: bool,
     pub words: usize,
     pub status: Option<SceneStatus>,
     pub is_active: bool,
@@ -59,6 +60,7 @@ pub struct BinderItem {
     pub group_display: String,
     pub show_group_header: bool,
     pub is_manuscript: bool,
+    pub is_empty_chapter: bool,
     pub words: usize,
     pub status: Option<SceneStatus>,
     pub is_active: bool,
@@ -154,6 +156,7 @@ impl FactoryComponent for BinderItem {
 
             // Entry Row + GTK4 Native Drag-and-Drop Reordering
             gtk::Box {
+                set_visible: !self.is_empty_chapter,
                 set_orientation: gtk::Orientation::Horizontal,
                 set_spacing: 1,
 
@@ -273,6 +276,7 @@ impl FactoryComponent for BinderItem {
             group_display,
             show_group_header: init.show_group_header,
             is_manuscript: init.is_manuscript,
+            is_empty_chapter: init.is_empty_chapter,
             words: init.words,
             status: init.status,
             is_active: init.is_active,

@@ -381,7 +381,19 @@ impl Vault {
         let item = ordered_keys.remove(from_idx);
         ordered_keys.insert(to_idx, item);
 
-        self.config.binder.manuscript_order = ordered_keys;
+        // Keep missing (trashed) keys in their slots while reordering visible scenes.
+        let visible: std::collections::HashSet<_> = ordered_keys.iter().cloned().collect();
+        let mut reordered = ordered_keys.into_iter();
+        let mut merged = Vec::new();
+        for key in &self.config.binder.manuscript_order {
+            if visible.contains(key) {
+                if let Some(next) = reordered.next() { merged.push(next); }
+            } else {
+                merged.push(key.clone());
+            }
+        }
+        merged.extend(reordered);
+        self.config.binder.manuscript_order = merged;
         self.config.save(&self.root)?;
         sort_entries(&mut self.entries, &self.config.binder.manuscript_order, &self.config.binder.chapter_order);
         Ok(true)
@@ -436,6 +448,21 @@ impl Vault {
                 chapters.push(entry.group.clone());
             }
         }
+        if let Ok(dirs) = fs::read_dir(self.root.join("Manuscript")) {
+            for dir in dirs.flatten() {
+                if dir.file_type().is_ok_and(|t| t.is_dir()) {
+                    if let Some(name) = dir.file_name().to_str() {
+                        if !name.starts_with('.') && !chapters.iter().any(|c| c == name) {
+                            chapters.push(name.to_string());
+                        }
+                    }
+                }
+            }
+        }
+        chapters.sort_by(|a, b| {
+            let position = |name: &String| self.config.binder.chapter_order.iter().position(|x| x == name).unwrap_or(usize::MAX);
+            position(a).cmp(&position(b)).then_with(|| a.cmp(b))
+        });
         chapters
     }
 
@@ -486,7 +513,7 @@ impl Vault {
     pub fn move_chapter_to_trash(&mut self, chapter: &str) -> Result<Vec<TrashRecord>> {
         let scenes: Vec<_> = self.scenes_in_chapter(chapter).iter()
             .map(|e| (e.path.clone(), e.display_title.clone())).collect();
-        if scenes.is_empty() {
+        if !self.manuscript_chapters().iter().any(|c| c == chapter) {
             return Err(LoomError::InvalidVaultPath(self.root.join("Manuscript").join(chapter)));
         }
         self.preserve_binder_order()?;
@@ -506,6 +533,8 @@ impl Vault {
                 }
             }
         }
+        // Remove the folder only if empty; never delete unrelated user files.
+        let _ = fs::remove_dir(self.root.join("Manuscript").join(chapter));
         self.reload()?;
         let _ = self.daily_tracker.save(&self.root);
         Ok(records)
@@ -902,6 +931,25 @@ fn unique_markdown_path(folder: &Path, stem: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn empty_chapters_remain_visible_and_trashed_order_survives_reorder() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut vault = Vault::init_new(dir.path(), "Order").unwrap();
+        let a = vault.scenes_in_chapter("Bab-01")[0].path.clone();
+        let b = vault.create_scene(Some("Bab-01"), "B").unwrap();
+        let c = vault.create_scene(Some("Bab-01"), "C").unwrap();
+        let trashed = vault.move_entry_to_trash(&b).unwrap();
+        vault.reorder_manuscript_entry(&c, &a).unwrap();
+        vault.restore_from_trash(&trashed.id).unwrap();
+        let paths: Vec<_> = vault.scenes_in_chapter("Bab-01").iter().map(|e| e.path.clone()).collect();
+        assert_eq!(paths, vec![c, b, a]);
+        let empty = dir.path().join("Manuscript/Empty");
+        fs::create_dir_all(&empty).unwrap();
+        assert!(vault.manuscript_chapters().contains(&"Empty".to_string()));
+        vault.move_chapter_to_trash("Empty").unwrap();
+        assert!(!empty.exists());
+    }
 
     #[test]
     fn restoring_after_new_content_keeps_original_order() {

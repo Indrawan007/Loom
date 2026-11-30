@@ -502,6 +502,7 @@ pub struct App {
     vault: Option<Vault>,
     watcher: Option<VaultWatcher>,
     disk_baselines: HashMap<PathBuf, String>,
+    conflict_window: Option<gtk::Window>,
 
     manuscript_items: FactoryVecDeque<BinderItem>,
     worldbuilding_items: FactoryVecDeque<BinderItem>,
@@ -1178,18 +1179,80 @@ impl App {
         self.rebuild_snapshots_list();
     }
 
+    /// Present a read-only comparison without changing either version.
+    fn show_save_conflict(&mut self, path: &Path, local: &str, disk: Option<&str>) {
+        if self.conflict_window.as_ref().is_some_and(|window| window.is_visible()) {
+            return;
+        }
+        let window = gtk::Window::builder()
+            .title("Konflik penyimpanan")
+            .transient_for(&self.main_window)
+            .modal(false)
+            .default_width(900)
+            .default_height(550)
+            .build();
+        let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        content.set_margin_top(12);
+        content.set_margin_bottom(12);
+        content.set_margin_start(12);
+        content.set_margin_end(12);
+        let info = gtk::Label::new(Some(&format!(
+            "Berkas berubah di luar Loom: {}\nPenyimpanan dibatalkan. Tampilan ini adalah salinan saat konflik terdeteksi; editor tetap berisi perubahan lokal.",
+            path.display()
+        )));
+        info.set_wrap(true);
+        info.set_xalign(0.0);
+        content.append(&info);
+        let panes = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        panes.set_vexpand(true);
+        for (heading, value) in [("Perubahan lokal", local), ("Versi di disk", disk.unwrap_or("Berkas tidak dapat dibaca atau telah dihapus."))] {
+            let column = gtk::Box::new(gtk::Orientation::Vertical, 4);
+            column.set_hexpand(true);
+            let label = gtk::Label::new(Some(heading));
+            label.set_xalign(0.0);
+            column.append(&label);
+            let view = gtk::TextView::new();
+            view.set_editable(false);
+            view.set_monospace(true);
+            view.buffer().set_text(value);
+            let scroll = gtk::ScrolledWindow::new();
+            scroll.set_vexpand(true);
+            scroll.set_child(Some(&view));
+            column.append(&scroll);
+            panes.append(&column);
+        }
+        content.append(&panes);
+        let actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        actions.set_halign(gtk::Align::End);
+        let copy = gtk::Button::with_label("Salin perubahan lokal");
+        let snapshot = local.to_string();
+        let label = info.clone();
+        copy.connect_clicked(move |button| {
+            button.clipboard().set_text(&snapshot);
+            label.set_text("Salinan lokal disalin ke clipboard. Simpan di tempat lain sebelum menutup Loom. Editor lokal belum diubah.");
+        });
+        let close = gtk::Button::with_label("Kembali ke editor");
+        let weak = window.downgrade();
+        close.connect_clicked(move |_| { if let Some(window) = weak.upgrade() { window.close(); } });
+        actions.append(&copy);
+        actions.append(&close);
+        content.append(&actions);
+        window.set_child(Some(&content));
+        window.present();
+        self.conflict_window = Some(window);
+    }
+
     /// Do not overwrite a document that changed (or vanished) since this editor loaded it.
     fn checked_document_write(&mut self, path: &Path, text: &str) -> bool {
         let Some(baseline) = self.disk_baselines.get(path) else {
             self.notify_toast("Penyimpanan dibatalkan: versi awal berkas tidak tersedia. Salin perubahan sebelum memuat ulang.");
             return false;
         };
-        match read_text_file(path) {
-            Ok(current) if current == *baseline => {},
-            _ => {
-                self.notify_toast("Berkas berubah atau dihapus di luar Loom. Penulisan dibatalkan; salin perubahan lokal sebelum memuat ulang.");
-                return false;
-            }
+        let disk = read_text_file(path);
+        if !disk.as_ref().is_ok_and(|current| current == baseline) {
+            self.show_save_conflict(path, text, disk.as_deref().ok());
+            self.notify_toast("Berkas berubah di luar Loom; penyimpanan dibatalkan.");
+            return false;
         }
         self.mark_internal_write();
         match write_atomic(path, text) {
@@ -3981,6 +4044,7 @@ impl SimpleComponent for App {
             vault: None,
             watcher: None,
             disk_baselines: HashMap::new(),
+            conflict_window: None,
             manuscript_items,
             worldbuilding_items,
             backlinks_items,

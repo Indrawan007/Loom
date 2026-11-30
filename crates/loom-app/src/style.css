@@ -31,34 +31,34 @@ paned > separator {
 
 /* 2. Ultra-Slim Literary TopBar, Studio Popover,Vault Popover & Zen Mode */
 headerbar.loom-topbar {
-    min-height: 34px;
-    padding-top: 1px;
-    padding-bottom: 1px;
-    padding-left: 6px;
-    padding-right: 6px;
+    min-height: 28px;
+    padding-top: 0;
+    padding-bottom: 0;
+    padding-left: 4px;
+    padding-right: 4px;
     border-bottom: 1px solid alpha(@borders, 0.34);
     box-shadow: none;
 }
 
 headerbar.loom-topbar > windowhandle > box {
-    min-height: 32px;
+    min-height: 28px;
     padding-top: 0;
     padding-bottom: 0;
 }
 
 headerbar.loom-topbar button {
-    min-height: 26px;
-    min-width: 26px;
-    padding: 2px 6px;
-    margin-top: 1px;
-    margin-bottom: 1px;
+    min-height: 22px;
+    min-width: 22px;
+    padding: 1px 4px;
+    margin-top: 0;
+    margin-bottom: 0;
     border-radius: 6px;
 }
 
 headerbar.loom-topbar windowcontrols button {
-    min-height: 22px;
-    min-width: 22px;
-    padding: 2px;
+    min-height: 20px;
+    min-width: 20px;
+    padding: 1px;
 }
 
 .topbar-breadcrumb {

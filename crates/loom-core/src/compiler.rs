@@ -1526,7 +1526,9 @@ mod tests {
     fn native_pdf_rejects_unsupported_unicode_instead_of_corrupting_it() {
         let dir = tempfile::tempdir().unwrap();
         let mut vault = Vault::init_new(dir.path(), "Unicode").unwrap();
-        vault.create_scene(Some("Bab-01"), "Cerita 漢字").unwrap();
+        let scene = vault.create_scene(Some("Bab-01"), "Cerita").unwrap();
+        std::fs::write(scene, "Cerita 漢字").unwrap();
+        vault.reload().unwrap();
         let options = CompileOptions::from_vault(&vault);
         let book = compile_vault(&vault, &options).unwrap();
         let err = crate::pdf_export::render_native_pdf_bytes(&book).unwrap_err();

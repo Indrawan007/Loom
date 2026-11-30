@@ -130,6 +130,8 @@ pub enum AppMsg {
     TrashChapter(String),
     /// Restores a soft-deleted document from `.loom/trash/`.
     RestoreFromTrash(String),
+    ConfirmPermanentDelete(String),
+    PermanentDelete(String),
     /// Captures a local Snapshot of the active document (`Ctrl+Shift+S` or Inspector button).
     TakeSnapshot(Option<String>),
     /// Restores a specific Snapshot ID onto the active document (auto-backing up current text first).
@@ -1349,7 +1351,7 @@ fn popdown_parent_popover(widget: &impl IsA<gtk::Widget>) {
     }
 }
 
-fn confirm_trash(window: &adw::ApplicationWindow, title: &str, description: &str, message: AppMsg, sender: &ComponentSender<App>) {
+fn confirm_trash(window: &adw::ApplicationWindow, title: &str, description: &str, action_label: &str, message: AppMsg, sender: &ComponentSender<App>) {
     let dialog = gtk::Window::builder().title(title).transient_for(window).modal(true).default_width(380).build();
     let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
     content.set_margin_top(18);
@@ -1365,7 +1367,7 @@ fn confirm_trash(window: &adw::ApplicationWindow, title: &str, description: &str
     let cancel = gtk::Button::with_label("Batal");
     let weak = dialog.downgrade();
     cancel.connect_clicked(move |_| { if let Some(dialog) = weak.upgrade() { dialog.close(); } });
-    let delete = gtk::Button::with_label("Pindahkan ke Trash");
+    let delete = gtk::Button::with_label(action_label);
     delete.add_css_class("destructive-action");
     let weak = dialog.downgrade();
     let tx = sender.input_sender().clone();
@@ -3890,6 +3892,7 @@ impl SimpleComponent for App {
             .launch_default()
             .forward(sender.input_sender(), |output| match output {
                 TrashRowOutput::RestoreFromTrash(id) => AppMsg::RestoreFromTrash(id),
+                TrashRowOutput::DeleteFromTrash(id) => AppMsg::ConfirmPermanentDelete(id),
             });
 
         let new_chapter_popover = {
@@ -4852,7 +4855,7 @@ impl SimpleComponent for App {
                 let title = format!("Pindahkan ‘{}’ ke Trash?", entry.display_title);
                 confirm_trash(&self.main_window, &title,
                     "Berkas dapat dipulihkan melalui Trash di bagian bawah Binder.",
-                    AppMsg::TrashEntry(path), &sender);
+                    "Pindahkan ke Trash", AppMsg::TrashEntry(path), &sender);
             }
 
             AppMsg::ConfirmTrashChapter(chapter) => {
@@ -4860,7 +4863,7 @@ impl SimpleComponent for App {
                 if count == 0 { return; }
                 let title = format!("Hapus bab ‘{}’?", self.chapter_display(&chapter));
                 let description = format!("{count} adegan akan dipindahkan ke Trash dan dapat dipulihkan satu per satu. Berkas lain di folder tidak dihapus.");
-                confirm_trash(&self.main_window, &title, &description, AppMsg::TrashChapter(chapter), &sender);
+                confirm_trash(&self.main_window, &title, &description, "Pindahkan ke Trash", AppMsg::TrashChapter(chapter), &sender);
             }
 
             AppMsg::TrashEntry(target) => {
@@ -4891,6 +4894,29 @@ impl SimpleComponent for App {
                         let missing: Vec<_> = paths.into_iter().filter(|path| !path.exists()).collect();
                         self.after_trash(&missing, &sender);
                         self.notify_toast(&format!("Gagal memindahkan bab ke Trash: {err}"));
+                    }
+                }
+            }
+
+            AppMsg::ConfirmPermanentDelete(id) => {
+                let Some(vault) = &self.vault else { return; };
+                let Some(record) = vault.list_trash().ok().and_then(|items| items.into_iter().find(|item| item.id == id)) else { return; };
+                let title = format!("Hapus ‘{}’ selamanya?", record.title);
+                confirm_trash(&self.main_window, &title,
+                    "Berkas akan dihapus permanen dan tidak dapat dipulihkan dari Trash.",
+                    "Hapus Selamanya", AppMsg::PermanentDelete(id), &sender);
+            }
+
+            AppMsg::PermanentDelete(id) => {
+                let Some(vault) = &self.vault else { return; };
+                match vault.permanently_delete_from_trash(&id) {
+                    Ok(()) => {
+                        self.rebuild_trash_list();
+                        self.notify_toast("Berkas dihapus selamanya dari Trash");
+                    }
+                    Err(err) => {
+                        self.rebuild_trash_list();
+                        self.notify_toast(&format!("Gagal memperbarui Trash: {err}"));
                     }
                 }
             }

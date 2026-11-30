@@ -227,11 +227,13 @@ pub struct TrashRowInit {
 #[derive(Debug, Clone)]
 pub enum TrashRowMsg {
     RestoreClicked,
+    DeleteClicked,
 }
 
 #[derive(Debug, Clone)]
 pub enum TrashRowOutput {
     RestoreFromTrash(String),
+    DeleteFromTrash(String),
 }
 
 #[derive(Debug)]
@@ -280,6 +282,14 @@ impl FactoryComponent for TrashRowItem {
                 set_valign: gtk::Align::Center,
                 connect_clicked => TrashRowMsg::RestoreClicked,
             },
+
+            gtk::Button {
+                set_icon_name: "user-trash-symbolic",
+                add_css_class: "flat",
+                set_valign: gtk::Align::Center,
+                set_tooltip_text: Some("Hapus selamanya"),
+                connect_clicked => TrashRowMsg::DeleteClicked,
+            },
         }
     }
 
@@ -295,6 +305,9 @@ impl FactoryComponent for TrashRowItem {
         match msg {
             TrashRowMsg::RestoreClicked => {
                 let _ = sender.output(TrashRowOutput::RestoreFromTrash(self.id.clone()));
+            }
+            TrashRowMsg::DeleteClicked => {
+                let _ = sender.output(TrashRowOutput::DeleteFromTrash(self.id.clone()));
             }
         }
     }

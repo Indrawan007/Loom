@@ -14,7 +14,8 @@ use crate::snapshot::{
 use crate::stats::TextStats;
 use crate::storage::{read_text_file, write_atomic};
 use crate::trash::{
-    list_trashed_files, move_file_to_trash, restore_trashed_file, TrashRecord,
+    list_trashed_files, move_file_to_trash, permanently_delete_trashed_file,
+    restore_trashed_file, TrashRecord,
 };
 
 /// Primary section inside The Binder (Left Sidebar).
@@ -477,6 +478,11 @@ impl Vault {
     /// Lists soft-deleted entries inside `.loom/trash/`.
     pub fn list_trash(&self) -> Result<Vec<TrashRecord>> {
         list_trashed_files(&self.root)
+    }
+
+    /// Permanently deletes one item from the Trash.
+    pub fn permanently_delete_from_trash(&self, trash_id: &str) -> Result<()> {
+        permanently_delete_trashed_file(&self.root, trash_id)
     }
 
     /// Restores an entry from `.loom/trash/` and reloads the Vault.

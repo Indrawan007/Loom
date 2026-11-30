@@ -120,6 +120,28 @@ pub fn list_trashed_files(vault_root: &Path) -> Result<Vec<TrashRecord>> {
         .collect())
 }
 
+/// Permanently deletes one item from Loom's Trash. This cannot be undone.
+pub fn permanently_delete_trashed_file(vault_root: &Path, trash_id: &str) -> Result<()> {
+    let dir = trash_dir(vault_root);
+    let mut manifest = load_manifest(&dir)?;
+    let index = manifest.items.iter().position(|item| item.id == trash_id)
+        .ok_or_else(|| LoomError::Io {
+            path: dir.clone(),
+            source: std::io::Error::new(std::io::ErrorKind::NotFound, "Item Trash tidak ditemukan"),
+        })?;
+    let filename = Path::new(&manifest.items[index].stored_file_name);
+    if filename.components().count() != 1
+        || !matches!(filename.components().next(), Some(std::path::Component::Normal(_)))
+    {
+        return Err(LoomError::InvalidVaultPath(dir.join(filename)));
+    }
+    let path = dir.join(filename);
+    fs::remove_file(&path).map_err(|source| LoomError::Io { path, source })?;
+    manifest.items.remove(index);
+    // A failure here leaves only a stale manifest entry; the deleted file is already gone.
+    save_manifest(&dir, &manifest)
+}
+
 /// Restores a trashed document back to its original relative path (avoiding collisions).
 pub fn restore_trashed_file(vault_root: &Path, trash_id: &str) -> Result<PathBuf> {
     let dir = trash_dir(vault_root);
@@ -185,6 +207,39 @@ fn resolve_non_colliding_path(desired: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn permanently_deletes_only_selected_item() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let a = dir.path().join("Manuscript/Bab-01/a.md");
+        let b = dir.path().join("Manuscript/Bab-01/b.md");
+        write_atomic(&a, "first").unwrap();
+        write_atomic(&b, "second").unwrap();
+        let first = move_file_to_trash(dir.path(), &a, "first").unwrap();
+        let second = move_file_to_trash(dir.path(), &b, "second").unwrap();
+        assert!(permanently_delete_trashed_file(dir.path(), "unknown").is_err());
+        permanently_delete_trashed_file(dir.path(), &first.id).unwrap();
+        assert!(!trash_dir(dir.path()).join(&first.stored_file_name).exists());
+        assert!(restore_trashed_file(dir.path(), &first.id).is_err());
+        assert_eq!(list_trashed_files(dir.path()).unwrap().len(), 1);
+        assert_eq!(restore_trashed_file(dir.path(), &second.id).unwrap(), b);
+    }
+
+    #[test]
+    fn permanent_delete_rejects_manifest_path_traversal() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = dir.path().join("outside.md");
+        write_atomic(&outside, "protected").unwrap();
+        let trash = trash_dir(dir.path());
+        fs::create_dir_all(&trash).unwrap();
+        let manifest = TrashManifest { items: vec![TrashRecord {
+            id: "bad".into(), title: "bad".into(), original_rel_path: "x".into(),
+            deleted_at: "".into(), stored_file_name: "../../outside.md".into(),
+        }] };
+        save_manifest(&trash, &manifest).unwrap();
+        assert!(permanently_delete_trashed_file(dir.path(), "bad").is_err());
+        assert!(outside.exists());
+    }
 
     #[test]
     fn soft_deletes_into_loom_trash_and_restores_cleanly() {

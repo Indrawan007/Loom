@@ -109,6 +109,11 @@ pub enum AppMsg {
     CreateScene { chapter: String, title: String },
     /// Creates a new Worldbuilding `.md` note inside `Worldbuilding/<category>/`.
     CreateLoreNote { category: String, title: String },
+    /// Resolves or creates a `[[WikiLink]]` target on `Ctrl+Click` / `Ctrl+Shift+Click`.
+    FollowOrCreateWikiLink {
+        target: String,
+        open_in_split: bool,
+    },
     /// Reorders a Manuscript scene via Drag-and-Drop and saves `.loom/project.toml`.
     ReorderManuscript { dragged: PathBuf, target: PathBuf },
     /// Moves a Manuscript scene up (`-1`) or down (`+1`) within its Chapter.
@@ -2760,6 +2765,15 @@ impl SimpleComponent for App {
                     WikiLinkNavAction::OpenInSplitView(target) => {
                         let _ = tx_nav.send(AppMsg::OpenInSplitView(target));
                     }
+                    WikiLinkNavAction::CreateAndOpen {
+                        target,
+                        open_in_split,
+                    } => {
+                        let _ = tx_nav.send(AppMsg::FollowOrCreateWikiLink {
+                            target,
+                            open_in_split,
+                        });
+                    }
                 },
             )
         };
@@ -2777,6 +2791,15 @@ impl SimpleComponent for App {
                     }
                     WikiLinkNavAction::OpenInSplitView(target) => {
                         let _ = tx_nav.send(AppMsg::OpenInSplitView(target));
+                    }
+                    WikiLinkNavAction::CreateAndOpen {
+                        target,
+                        open_in_split,
+                    } => {
+                        let _ = tx_nav.send(AppMsg::FollowOrCreateWikiLink {
+                            target,
+                            open_in_split,
+                        });
                     }
                 },
             )
@@ -3520,7 +3543,10 @@ impl SimpleComponent for App {
                 };
                 match vault.create_scene(Some(&chapter), &title) {
                     Ok(new_path) => {
+                        self.attach_vault_index_to_editors();
                         self.rebuild_binder_lists(&sender);
+                        self.quick_switcher
+                            .populate_results(self.vault.as_ref(), "", &sender);
                         self.notify_toast("Adegan baru dibuat");
                         sender.input(AppMsg::OpenDocument(new_path));
                     }
@@ -3538,9 +3564,74 @@ impl SimpleComponent for App {
                 };
                 match vault.create_worldbuilding_note(&category, &title) {
                     Ok(new_path) => {
+                        self.attach_vault_index_to_editors();
                         self.rebuild_binder_lists(&sender);
+                        self.quick_switcher
+                            .populate_results(self.vault.as_ref(), "", &sender);
                         self.notify_toast("Catatan worldbuilding dibuat");
                         sender.input(AppMsg::OpenDocument(new_path));
+                    }
+                    Err(err) => {
+                        self.notify_toast(&format!("Gagal membuat catatan: {err}"));
+                    }
+                }
+            }
+
+            AppMsg::FollowOrCreateWikiLink {
+                target,
+                open_in_split,
+            } => {
+                self.flush_all_pending_saves(&sender);
+                let clean = target.trim();
+                if clean.is_empty() {
+                    return;
+                }
+
+                // Double-check SQLite index first in case the note already exists
+                if let Some(existing_path) = self
+                    .vault
+                    .as_ref()
+                    .and_then(|v| v.index.resolve_hover_preview(clean).ok().flatten())
+                    .map(|card| card.path)
+                {
+                    if open_in_split {
+                        sender.input(AppMsg::OpenInSplitView(existing_path));
+                    } else {
+                        sender.input(AppMsg::OpenDocument(existing_path));
+                    }
+                    return;
+                }
+
+                // Parse optional `Kategori/Judul` syntax; default category is `Lore`
+                let (category, title) = match clean.rsplit_once('/') {
+                    Some((cat, name)) if !cat.trim().is_empty() && !name.trim().is_empty() => {
+                        (cat.trim(), name.trim())
+                    }
+                    _ => ("Lore", clean),
+                };
+
+                self.mark_internal_write();
+                let res = match &mut self.vault {
+                    Some(vault) => vault.create_worldbuilding_note(category, title),
+                    None => return,
+                };
+
+                match res {
+                    Ok(new_path) => {
+                        self.attach_vault_index_to_editors();
+                        self.rebuild_binder_lists(&sender);
+                        self.quick_switcher
+                            .populate_results(self.vault.as_ref(), "", &sender);
+                        let msg = match self.locale {
+                            UiLocale::Id => format!("Catatan baru dibuat: {title}"),
+                            UiLocale::En => format!("Created new note: {title}"),
+                        };
+                        self.notify_toast(&msg);
+                        if open_in_split {
+                            sender.input(AppMsg::OpenInSplitView(new_path));
+                        } else {
+                            sender.input(AppMsg::OpenDocument(new_path));
+                        }
                     }
                     Err(err) => {
                         self.notify_toast(&format!("Gagal membuat catatan: {err}"));

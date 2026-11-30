@@ -161,6 +161,15 @@ impl ScriveningsChapterView {
                     WikiLinkNavAction::OpenInSplitView(target) => {
                         let _ = tx_nav.send(AppMsg::OpenInSplitView(target));
                     }
+                    WikiLinkNavAction::CreateAndOpen {
+                        target,
+                        open_in_split,
+                    } => {
+                        let _ = tx_nav.send(AppMsg::FollowOrCreateWikiLink {
+                            target,
+                            open_in_split,
+                        });
+                    }
                 },
             );
             editor.set_vault_index(vault_index.clone());

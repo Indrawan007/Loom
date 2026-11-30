@@ -4,8 +4,7 @@ use std::rc::Rc;
 
 use loom_core::{
     compute_live_preview_spans, detect_open_wikilink_query, evaluate_smart_typography,
-    wikilink_at_char_offset, HoverPreviewData, LivePreviewKind, LivePreviewSpan, VaultIndex,
-    WikiLinkCandidate,
+    wikilink_at_char_offset, LivePreviewKind, LivePreviewSpan, VaultIndex, WikiLinkCandidate,
 };
 use relm4::gtk;
 use relm4::gtk::gdk;
@@ -24,6 +23,10 @@ const TYPEWRITER_VERTICAL_MARGIN: i32 = 260;
 pub enum WikiLinkNavAction {
     OpenPrimary(PathBuf),
     OpenInSplitView(PathBuf),
+    CreateAndOpen {
+        target: String,
+        open_in_split: bool,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -270,7 +273,7 @@ struct AutocompleteState {
 
 /// Encapsulates `GtkSourceView 5` configured for Markdown fiction writing:
 /// - Hybrid Live-Preview (`pulldown-cmark` spans with active-line syntax reveal)
-/// - `[[WikiLinks]]` Autocomplete Popover & Hover Preview Card + `Ctrl+Click` navigation
+/// - `[[WikiLinks]]` Autocomplete Popover + `Ctrl+Click` open/create navigation
 /// - Focus Mode paragraph dimming, Typewriter Scrolling, and Smart Typography
 pub struct MarkdownEditor {
     pub view: sourceview5::View,
@@ -280,7 +283,6 @@ pub struct MarkdownEditor {
     cached_spans: Rc<RefCell<Vec<LivePreviewSpan>>>,
     vault_index: Rc<RefCell<Option<VaultIndex>>>,
     autocomplete_popover: gtk::Popover,
-    hover_popover: gtk::Popover,
     prefs: Rc<Cell<EditorPrefs>>,
     compact_scrivenings: bool,
     changed_signal: glib::SignalHandlerId,
@@ -289,9 +291,7 @@ pub struct MarkdownEditor {
 impl Drop for MarkdownEditor {
     fn drop(&mut self) {
         self.autocomplete_popover.popdown();
-        self.hover_popover.popdown();
         self.autocomplete_popover.unparent();
-        self.hover_popover.unparent();
     }
 }
 
@@ -388,7 +388,7 @@ impl MarkdownEditor {
         view.set_vexpand(!compact_scrivenings);
         view.add_css_class("loom-editor-view");
 
-        // 1. Non-focus-stealing `[[WikiLinks]]` Autocomplete Popover
+        // 1. Non-focus-stealing `[[WikiLinks]]` Autocomplete Popover (only while typing `[[`)
         let autocomplete_popover = gtk::Popover::new();
         autocomplete_popover.set_autohide(false);
         autocomplete_popover.set_has_arrow(false);
@@ -402,21 +402,10 @@ impl MarkdownEditor {
         ac_list_box.set_width_request(260);
         autocomplete_popover.set_child(Some(&ac_list_box));
 
-        // 2. Rich `[[WikiLinks]]` Hover Preview Popover
-        let hover_popover = gtk::Popover::new();
-        hover_popover.set_autohide(true);
-        hover_popover.set_position(gtk::PositionType::Top);
-        hover_popover.set_parent(&view);
-        let hover_box = gtk::Box::new(gtk::Orientation::Vertical, 6);
-        hover_box.set_margin_top(10);
-        hover_box.set_margin_bottom(10);
-        hover_box.set_margin_start(12);
-        hover_box.set_margin_end(12);
-        hover_box.set_width_request(290);
-        hover_popover.set_child(Some(&hover_box));
-        let last_hovered_target: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
+        let hovering_wikilink = Rc::new(Cell::new(false));
+        let pointer_cursor_active = Rc::new(Cell::new(false));
 
-        // 3. Keyboard navigation inside `[[WikiLinks]]` Autocomplete Popover (Up/Down/Enter/Tab/Esc)
+        // 2. Keyboard navigation inside `[[WikiLinks]]` Autocomplete Popover + Ctrl cursor feedback
         {
             let key_ctrl = gtk::EventControllerKey::new();
             key_ctrl.set_propagation_phase(gtk::PropagationPhase::Capture);
@@ -424,8 +413,21 @@ impl MarkdownEditor {
             let ac_pop_k = autocomplete_popover.clone();
             let ac_box_k = ac_list_box.clone();
             let buf_k = buffer.clone();
+            let view_weak_press = view.downgrade();
+            let hovering_wl_press = hovering_wikilink.clone();
+            let ptr_active_press = pointer_cursor_active.clone();
 
             key_ctrl.connect_key_pressed(move |_, key, _, _| {
+                if matches!(key, gdk::Key::Control_L | gdk::Key::Control_R)
+                    && hovering_wl_press.get()
+                    && !ptr_active_press.get()
+                {
+                    if let Some(v) = view_weak_press.upgrade() {
+                        v.set_cursor_from_name(Some("pointer"));
+                        ptr_active_press.set(true);
+                    }
+                }
+
                 let mut should_rebuild_rows = false;
                 let mut chosen: Option<(usize, usize, String)> = None;
 
@@ -490,10 +492,23 @@ impl MarkdownEditor {
 
                 glib::Propagation::Proceed
             });
+
+            let view_weak_rel = view.downgrade();
+            let ptr_active_rel = pointer_cursor_active.clone();
+            key_ctrl.connect_key_released(move |_, key, _, _| {
+                if matches!(key, gdk::Key::Control_L | gdk::Key::Control_R) && ptr_active_rel.get()
+                {
+                    if let Some(v) = view_weak_rel.upgrade() {
+                        v.set_cursor_from_name(Some("text"));
+                        ptr_active_rel.set(false);
+                    }
+                }
+            });
+
             view.add_controller(key_ctrl);
         }
 
-        // 4. Ctrl + Click navigation on `[[WikiLinks]]`
+        // 3. Ctrl + Click (open or create note) & Ctrl + Shift + Click (open or create in Split View)
         {
             let click_ctrl = gtk::GestureClick::new();
             let view_weak = view.downgrade();
@@ -517,72 +532,80 @@ impl MarkdownEditor {
                 let char_off = iter.offset().max(0) as usize;
                 let full = buf_c.text(&buf_c.start_iter(), &buf_c.end_iter(), false);
                 if let Some(wl) = wikilink_at_char_offset(&full, char_off) {
-                    let preview_opt = idx_c
+                    let clean_target = wl.target.trim().to_string();
+                    if clean_target.is_empty() {
+                        return;
+                    }
+                    gesture.set_state(gtk::EventSequenceState::Claimed);
+                    let open_in_split = mods.contains(gdk::ModifierType::SHIFT_MASK);
+
+                    let resolved_path = idx_c
                         .borrow()
                         .as_ref()
-                        .and_then(|idx| idx.resolve_hover_preview(&wl.target).ok().flatten());
-                    if let Some(card) = preview_opt {
-                        if mods.contains(gdk::ModifierType::SHIFT_MASK) {
-                            nav_c(WikiLinkNavAction::OpenInSplitView(card.path));
+                        .and_then(|idx| idx.resolve_hover_preview(&clean_target).ok().flatten())
+                        .map(|card| card.path);
+
+                    if let Some(path) = resolved_path {
+                        if open_in_split {
+                            nav_c(WikiLinkNavAction::OpenInSplitView(path));
                         } else {
-                            nav_c(WikiLinkNavAction::OpenPrimary(card.path));
+                            nav_c(WikiLinkNavAction::OpenPrimary(path));
                         }
+                    } else {
+                        nav_c(WikiLinkNavAction::CreateAndOpen {
+                            target: clean_target,
+                            open_in_split,
+                        });
                     }
                 }
             });
             view.add_controller(click_ctrl);
         }
 
-        // 5. Mouse Hover Preview over `[[WikiLinks]]`
+        // 4. Subtle non-intrusive pointer cursor when holding Ctrl over `[[WikiLinks]]` (no hover dialogs!)
         {
             let motion = gtk::EventControllerMotion::new();
             let view_weak = view.downgrade();
             let buf_m = buffer.clone();
-            let idx_m = vault_index.clone();
-            let hover_pop_m = hover_popover.clone();
-            let hover_box_m = hover_box.clone();
-            let last_hovered = last_hovered_target.clone();
-            let nav_m = on_navigate.clone();
+            let hovering_wl = hovering_wikilink.clone();
+            let ptr_active = pointer_cursor_active.clone();
 
-            motion.connect_motion(move |_, wx, wy| {
+            motion.connect_motion(move |ctrl, wx, wy| {
                 let Some(v) = view_weak.upgrade() else {
                     return;
                 };
                 let (bx, by) =
                     v.window_to_buffer_coords(gtk::TextWindowType::Widget, wx as i32, wy as i32);
-                let Some(iter) = v.iter_at_location(bx, by) else {
-                    return;
-                };
-                let char_off = iter.offset().max(0) as usize;
-                let full = buf_m.text(&buf_m.start_iter(), &buf_m.end_iter(), false);
-
-                if let Some(wl) = wikilink_at_char_offset(&full, char_off) {
-                    if last_hovered.borrow().as_deref() == Some(wl.target.as_str())
-                        && hover_pop_m.is_visible()
-                    {
-                        return;
-                    }
-                    let card_opt = idx_m
-                        .borrow()
-                        .as_ref()
-                        .and_then(|idx| idx.resolve_hover_preview(&wl.target).ok().flatten());
-
-                    if let Some(card) = card_opt {
-                        *last_hovered.borrow_mut() = Some(wl.target.clone());
-                        populate_hover_card(&hover_box_m, &card, &hover_pop_m, &nav_m);
-
-                        let loc = v.iter_location(&iter);
-                        let (px, py) = v.buffer_to_window_coords(
-                            gtk::TextWindowType::Widget,
-                            loc.x(),
-                            loc.y(),
-                        );
-                        let rect = gdk::Rectangle::new(px, py, loc.width().max(8), loc.height().max(18));
-                        hover_pop_m.set_pointing_to(Some(&rect));
-                        hover_pop_m.popup();
-                    }
+                let over_link = if let Some(iter) = v.iter_at_location(bx, by) {
+                    let char_off = iter.offset().max(0) as usize;
+                    let full = buf_m.text(&buf_m.start_iter(), &buf_m.end_iter(), false);
+                    wikilink_at_char_offset(&full, char_off).is_some()
                 } else {
-                    *last_hovered.borrow_mut() = None;
+                    false
+                };
+
+                hovering_wl.set(over_link);
+                let ctrl_held = ctrl
+                    .current_event_state()
+                    .contains(gdk::ModifierType::CONTROL_MASK);
+                let want_pointer = over_link && ctrl_held;
+
+                if want_pointer != ptr_active.get() {
+                    v.set_cursor_from_name(Some(if want_pointer { "pointer" } else { "text" }));
+                    ptr_active.set(want_pointer);
+                }
+            });
+
+            let view_weak_leave = view.downgrade();
+            let hovering_wl_leave = hovering_wikilink;
+            let ptr_active_leave = pointer_cursor_active;
+            motion.connect_leave(move |_| {
+                hovering_wl_leave.set(false);
+                if ptr_active_leave.get() {
+                    if let Some(v) = view_weak_leave.upgrade() {
+                        v.set_cursor_from_name(Some("text"));
+                        ptr_active_leave.set(false);
+                    }
                 }
             });
 
@@ -721,7 +744,6 @@ impl MarkdownEditor {
             cached_spans,
             vault_index,
             autocomplete_popover,
-            hover_popover,
             prefs,
             compact_scrivenings,
             changed_signal,
@@ -730,7 +752,7 @@ impl MarkdownEditor {
         editor
     }
 
-    /// Attaches the active Vault's SQLite `VaultIndex` for `[[WikiLink]]` Autocomplete & Hover Previews.
+    /// Attaches the active Vault's SQLite `VaultIndex` for `[[WikiLink]]` Autocomplete & `Ctrl+Click`.
     pub fn set_vault_index(&self, index: Option<VaultIndex>) {
         *self.vault_index.borrow_mut() = index;
     }
@@ -738,7 +760,6 @@ impl MarkdownEditor {
     /// Loads document text from disk without triggering user-edit dirty flags or polluting Undo history.
     pub fn load_text(&self, content: &str) {
         self.autocomplete_popover.popdown();
-        self.hover_popover.popdown();
 
         self.buffer.block_signal(&self.changed_signal);
         self.buffer.begin_irreversible_action();
@@ -1089,83 +1110,6 @@ fn complete_wikilink_in_buffer(
     buf.delete(&mut start_it, &mut end_it);
     buf.insert(&mut start_it, &inserted);
     buf.end_user_action();
-}
-
-fn populate_hover_card(
-    hover_box: &gtk::Box,
-    card: &HoverPreviewData,
-    hover_pop: &gtk::Popover,
-    on_navigate: &Rc<dyn Fn(WikiLinkNavAction)>,
-) {
-    while let Some(child) = hover_box.first_child() {
-        hover_box.remove(&child);
-    }
-
-    let badge = gtk::Label::new(Some(&card.category_badge));
-    badge.set_halign(gtk::Align::Start);
-    badge.add_css_class("section-heading");
-    hover_box.append(&badge);
-
-    let title = gtk::Label::new(Some(&card.title));
-    title.set_halign(gtk::Align::Start);
-    title.set_wrap(true);
-    title.add_css_class("heading");
-    hover_box.append(&title);
-
-    if !card.properties_line.is_empty() {
-        let props = gtk::Label::new(Some(&card.properties_line));
-        props.set_halign(gtk::Align::Start);
-        props.set_wrap(true);
-        props.add_css_class("inspector-stat-label");
-        hover_box.append(&props);
-    }
-
-    let summary_text = card
-        .synopsis
-        .as_deref()
-        .filter(|s| !s.is_empty())
-        .unwrap_or(&card.excerpt);
-    if !summary_text.is_empty() {
-        let summary = gtk::Label::new(Some(summary_text));
-        summary.set_halign(gtk::Align::Start);
-        summary.set_wrap(true);
-        hover_box.append(&summary);
-    }
-
-    let actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    actions.set_margin_top(4);
-
-    let open_btn = gtk::Button::with_label("Buka Catatan");
-    open_btn.add_css_class("flat");
-    {
-        let nav = on_navigate.clone();
-        let target_path = card.path.clone();
-        let pop_weak = hover_pop.downgrade();
-        open_btn.connect_clicked(move |_| {
-            if let Some(p) = pop_weak.upgrade() {
-                p.popdown();
-            }
-            nav(WikiLinkNavAction::OpenPrimary(target_path.clone()));
-        });
-    }
-
-    let split_btn = gtk::Button::with_label("Buka di Split View");
-    split_btn.add_css_class("suggested-action");
-    {
-        let nav = on_navigate.clone();
-        let target_path = card.path.clone();
-        let pop_weak = hover_pop.downgrade();
-        split_btn.connect_clicked(move |_| {
-            if let Some(p) = pop_weak.upgrade() {
-                p.popdown();
-            }
-            nav(WikiLinkNavAction::OpenInSplitView(target_path.clone()));
-        });
-    }
-
-    actions.append(&open_btn);
-    actions.append(&split_btn);
-    hover_box.append(&actions);
 }
 
 fn dim_color_for(is_dark: bool, is_sepia: bool) -> gdk::RGBA {

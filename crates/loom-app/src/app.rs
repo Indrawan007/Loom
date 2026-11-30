@@ -3696,6 +3696,7 @@ impl SimpleComponent for App {
                                 add_css_class: "statusbar-metric",
                             },
                         },
+                        },
                     },
                 },
             },

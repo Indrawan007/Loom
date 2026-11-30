@@ -29,13 +29,62 @@ paned > separator {
     background-color: alpha(@sidebar_bg_color, 0.55);
 }
 
-/* 2. HeaderBar & Unified Studio Popover */
+/* 2. HeaderBar, Studio Typography & Mode Popover, and Vault Popover */
 .toolbar-toggle-active {
     background-color: alpha(@currentColor, 0.10);
 }
 
-.studio-popover {
-    padding: 6px;
+.vault-header-btn {
+    border-radius: 8px;
+    padding: 4px 10px;
+}
+
+.popover-surface-card {
+    background-color: alpha(@card_bg_color, 0.76);
+    border: 1px solid alpha(@borders, 0.45);
+    border-radius: 11px;
+    padding: 10px 12px;
+}
+
+.paper-swatch-btn {
+    border-radius: 9px;
+    padding: 7px 6px;
+    border: 1px solid alpha(@borders, 0.52);
+    background-color: alpha(@card_bg_color, 0.55);
+}
+
+.paper-swatch-btn:hover {
+    background-color: alpha(@currentColor, 0.06);
+}
+
+.paper-swatch-active {
+    border-color: alpha(@accent_color, 0.85);
+    background-color: alpha(@accent_bg_color, 0.14);
+    color: @accent_color;
+    font-weight: 600;
+}
+
+.swatch-dot {
+    min-width: 12px;
+    min-height: 12px;
+    border-radius: 99px;
+    border: 1px solid rgba(120, 120, 128, 0.42);
+}
+
+.swatch-dot-auto {
+    background-image: linear-gradient(135deg, #faf9f6 49%, #23242a 51%);
+}
+
+.swatch-dot-light {
+    background-color: #faf9f6;
+}
+
+.swatch-dot-sepia {
+    background-color: #efe2c6;
+}
+
+.swatch-dot-dark {
+    background-color: #202228;
 }
 
 .studio-segment-active {
@@ -44,35 +93,121 @@ paned > separator {
     font-weight: 600;
 }
 
-.studio-mode-row {
-    border-radius: 8px;
-    padding: 6px 10px;
+.studio-prop-label {
+    font-size: 12.5px;
+    opacity: 0.82;
 }
 
-.studio-badge-on {
-    font-size: 11px;
+.studio-stepper-val {
+    font-size: 12px;
     font-weight: 600;
-    color: @accent_color;
-    background-color: alpha(@accent_bg_color, 0.14);
-    border-radius: 99px;
-    padding: 1px 8px;
+    font-feature-settings: "tnum";
+    min-width: 48px;
 }
 
-.studio-badge-off {
+.studio-mode-row {
+    border-radius: 9px;
+    padding: 7px 10px;
+}
+
+.studio-mode-title {
+    font-size: 12.5px;
+    font-weight: 600;
+}
+
+.studio-mode-sub {
     font-size: 11px;
-    opacity: 0.48;
+    opacity: 0.56;
+}
+
+.kbd-pill {
+    font-size: 10px;
+    font-weight: 600;
+    font-feature-settings: "tnum";
+    opacity: 0.54;
+    background-color: alpha(@currentColor, 0.07);
+    border-radius: 5px;
     padding: 1px 6px;
 }
 
+.studio-badge-on {
+    font-size: 10.5px;
+    font-weight: 700;
+    color: @accent_color;
+    background-color: alpha(@accent_bg_color, 0.16);
+    border-radius: 99px;
+    padding: 2px 9px;
+}
+
+.studio-badge-off {
+    font-size: 10.5px;
+    opacity: 0.46;
+    background-color: alpha(@currentColor, 0.05);
+    border-radius: 99px;
+    padding: 2px 9px;
+}
+
+/* Vault Popover & Welcome Studio Hub */
+.vault-summary-card {
+    background-color: alpha(@card_bg_color, 0.82);
+    border: 1px solid alpha(@borders, 0.48);
+    border-radius: 11px;
+    padding: 11px 13px;
+}
+
+.vault-path-label {
+    font-family: monospace;
+    font-size: 11px;
+    opacity: 0.55;
+}
+
+.menu-action-row {
+    border-radius: 8px;
+    padding: 7px 10px;
+}
+
+.welcome-hub-card {
+    background-color: alpha(@card_bg_color, 0.78);
+    border: 1px solid alpha(@borders, 0.48);
+    border-radius: 14px;
+    padding: 8px;
+}
+
+.welcome-action-row {
+    border-radius: 10px;
+    padding: 11px 14px;
+}
+
+.welcome-title {
+    font-size: 24px;
+    font-weight: 700;
+    letter-spacing: -0.3px;
+}
+
+.welcome-subtitle {
+    font-size: 13.5px;
+    opacity: 0.64;
+}
+
 /* 3. Left Sidebar — "The Binder" */
-.binder-project-header {
-    padding: 10px 12px 6px 14px;
+.binder-project-card {
+    margin: 10px 10px 6px 10px;
+    padding: 9px 11px;
+    border-radius: 10px;
+    background-color: alpha(@card_bg_color, 0.56);
+    border: 1px solid alpha(@borders, 0.36);
 }
 
 .binder-project-title {
     font-size: 13px;
     font-weight: 700;
-    opacity: 0.88;
+    opacity: 0.90;
+}
+
+.binder-project-sub {
+    font-size: 11px;
+    opacity: 0.56;
+    font-feature-settings: "tnum";
 }
 
 .section-heading {
@@ -401,6 +536,10 @@ window.theme-sepia textview.corkboard-synopsis text {
 }
 
 window.theme-sepia .inspector-card,
+window.theme-sepia .popover-surface-card,
+window.theme-sepia .vault-summary-card,
+window.theme-sepia .welcome-hub-card,
+window.theme-sepia .binder-project-card,
 window.theme-sepia .frontmatter-props-expanded,
 window.theme-sepia .corkboard-card {
     background-color: #f6eedc;

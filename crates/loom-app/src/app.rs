@@ -16,7 +16,7 @@ use relm4::gtk::glib;
 use relm4::{ComponentParts, ComponentSender, RelmWidgetExt, SimpleComponent};
 
 use crate::binder::{BinderItem, BinderItemInit, BinderItemMsg, BinderOutput};
-use crate::compiler_dialog::show_compiler_dialog;
+use crate::compiler_dialog::{show_compiler_dialog, show_project_settings_dialog};
 use crate::corkboard::CorkboardView;
 use crate::editor::{EditorPrefs, MarkdownEditor, WikiLinkNavAction};
 use crate::frontmatter_bar::FrontmatterPropertiesBar;
@@ -163,6 +163,19 @@ pub enum AppMsg {
     UpdateCardSynopsis { path: PathBuf, synopsis: String },
     /// Opens the modal Manuscript Compiler & Book Export dialog (`Ctrl+Shift+E`).
     OpenCompilerDialog,
+    /// Opens the modal Project & Vault Settings dialog (`Pengaturan Proyek & Vault`).
+    OpenProjectSettingsDialog,
+    /// Saves updated book metadata and writing goals to `.loom/project.toml`.
+    SaveProjectSettings {
+        title: String,
+        subtitle: String,
+        author: String,
+        language: String,
+        daily_words: usize,
+        manuscript_words: usize,
+    },
+    /// Closes the currently open Vault cleanly and returns to the Welcome Studio Hub.
+    CloseVault,
     /// Executes manuscript compilation and exports to the chosen file path.
     RunCompileExport {
         options: CompileOptions,
@@ -705,6 +718,79 @@ impl App {
             .unwrap_or(0)
     }
 
+    fn vault_short_path(&self) -> String {
+        let Some(vault) = &self.vault else {
+            return String::new();
+        };
+        let raw = vault.root.display().to_string();
+        if let Ok(home) = std::env::var("HOME") {
+            if !home.is_empty() {
+                if let Some(rest) = raw.strip_prefix(&home) {
+                    return format!("~{rest}");
+                }
+            }
+        }
+        raw
+    }
+
+    fn vault_author_line(&self) -> String {
+        let Some(vault) = &self.vault else {
+            return String::new();
+        };
+        let author = vault.config.book.author.trim();
+        let sub = vault.config.book.subtitle.trim();
+        match (!author.is_empty(), !sub.is_empty()) {
+            (true, true) => format!("{sub}  ·  {author}"),
+            (true, false) => format!("{} {author}", self.locale.tr("Oleh", "By")),
+            (false, true) => sub.to_string(),
+            (false, false) => self
+                .locale
+                .tr("Vault Markdown Lokal", "Local Markdown Vault")
+                .to_string(),
+        }
+    }
+
+    fn vault_stats_line(&self) -> String {
+        let Some(vault) = &self.vault else {
+            return String::new();
+        };
+        let chapters = vault.manuscript_chapters().len();
+        let scenes = vault.manuscript_scenes(None).len();
+        let lore = vault
+            .entries
+            .iter()
+            .filter(|e| e.section == VaultSection::Worldbuilding)
+            .count();
+        let words = format_count(vault.manuscript_word_count(), self.locale);
+        match self.locale {
+            UiLocale::Id => {
+                format!("{chapters} Bab  ·  {scenes} Adegan  ·  {lore} Lore  ·  {words} Kata")
+            }
+            UiLocale::En => {
+                format!("{chapters} Ch  ·  {scenes} Scenes  ·  {lore} Lore  ·  {words} Words")
+            }
+        }
+    }
+
+    fn binder_project_subtitle(&self) -> String {
+        let Some(vault) = &self.vault else {
+            return String::new();
+        };
+        let chapters = vault.manuscript_chapters().len();
+        let scenes = vault.manuscript_scenes(None).len();
+        let words = format_count(vault.manuscript_word_count(), self.locale);
+        let author = vault.config.book.author.trim();
+        let counts = match self.locale {
+            UiLocale::Id => format!("{chapters} bab · {scenes} adegan · {words} kata"),
+            UiLocale::En => format!("{chapters} ch · {scenes} scenes · {words} w"),
+        };
+        if author.is_empty() {
+            counts
+        } else {
+            format!("{author}  ·  {counts}")
+        }
+    }
+
     fn manuscript_goal_words(&self) -> usize {
         self.vault
             .as_ref()
@@ -1224,33 +1310,54 @@ impl App {
     }
 }
 
-fn build_create_popover<F>(
-    group_placeholder: &str,
-    default_group: &str,
-    title_placeholder: &str,
-    button_label: &str,
-    on_submit: F,
-) -> gtk::Popover
+fn popdown_parent_popover(widget: &impl IsA<gtk::Widget>) {
+    if let Some(pop) = widget
+        .ancestor(gtk::Popover::static_type())
+        .and_then(|w| w.downcast::<gtk::Popover>().ok())
+    {
+        pop.popdown();
+    }
+}
+
+fn build_scene_popover<F>(on_submit: F) -> gtk::Popover
 where
     F: Fn(String, String) + 'static,
 {
     let popover = gtk::Popover::new();
     let container = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    container.set_margin_top(10);
-    container.set_margin_bottom(10);
-    container.set_margin_start(10);
-    container.set_margin_end(10);
-    container.set_width_request(230);
+    container.set_margin_top(12);
+    container.set_margin_bottom(12);
+    container.set_margin_start(12);
+    container.set_margin_end(12);
+    container.set_width_request(264);
+
+    let header = gtk::Label::new(Some("ADEGAN NASKAH BARU"));
+    header.set_halign(gtk::Align::Start);
+    header.add_css_class("section-heading");
+    container.append(&header);
+
+    let group_lbl = gtk::Label::new(Some("Folder Bab"));
+    group_lbl.set_halign(gtk::Align::Start);
+    group_lbl.add_css_class("frontmatter-prop-key");
+    container.append(&group_lbl);
 
     let group_entry = gtk::Entry::new();
-    group_entry.set_placeholder_text(Some(group_placeholder));
-    group_entry.set_text(default_group);
+    group_entry.set_placeholder_text(Some("Mis. Bab-01 atau Bab-02"));
+    group_entry.set_text("Bab-01");
+    container.append(&group_entry);
+
+    let title_lbl = gtk::Label::new(Some("Judul Adegan"));
+    title_lbl.set_halign(gtk::Align::Start);
+    title_lbl.add_css_class("frontmatter-prop-key");
+    container.append(&title_lbl);
 
     let title_entry = gtk::Entry::new();
-    title_entry.set_placeholder_text(Some(title_placeholder));
+    title_entry.set_placeholder_text(Some("Mis. Pertemuan di Dermaga"));
+    container.append(&title_entry);
 
-    let create_btn = gtk::Button::with_label(button_label);
+    let create_btn = gtk::Button::with_label("Buat Adegan");
     create_btn.add_css_class("suggested-action");
+    create_btn.set_margin_top(2);
 
     let on_submit = std::rc::Rc::new(on_submit);
 
@@ -1279,8 +1386,129 @@ where
         });
     }
 
+    container.append(&create_btn);
+    popover.set_child(Some(&container));
+    popover
+}
+
+fn build_lore_popover<F>(on_submit: F) -> gtk::Popover
+where
+    F: Fn(String, String) + 'static,
+{
+    let popover = gtk::Popover::new();
+    let container = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    container.set_margin_top(12);
+    container.set_margin_bottom(12);
+    container.set_margin_start(12);
+    container.set_margin_end(12);
+    container.set_width_request(282);
+
+    let header = gtk::Label::new(Some("CATATAN DUNIA CERITA"));
+    header.set_halign(gtk::Align::Start);
+    header.add_css_class("section-heading");
+    container.append(&header);
+
+    let cat_lbl = gtk::Label::new(Some("Kategori"));
+    cat_lbl.set_halign(gtk::Align::Start);
+    cat_lbl.add_css_class("frontmatter-prop-key");
+    container.append(&cat_lbl);
+
+    let seg_box = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    seg_box.set_homogeneous(true);
+    seg_box.add_css_class("linked");
+
+    let btn_char = gtk::Button::with_label("Karakter");
+    btn_char.add_css_class("studio-segment-active");
+    let btn_loc = gtk::Button::with_label("Lokasi");
+    let btn_lore = gtk::Button::with_label("Lore");
+
+    seg_box.append(&btn_char);
+    seg_box.append(&btn_loc);
+    seg_box.append(&btn_lore);
+    container.append(&seg_box);
+
+    let group_entry = gtk::Entry::new();
+    group_entry.set_placeholder_text(Some("Characters / Locations / Lore / Faksi"));
+    group_entry.set_text("Characters");
     container.append(&group_entry);
+
+    {
+        let ge = group_entry.clone();
+        let bc = btn_char.clone();
+        let bl = btn_loc.clone();
+        let br = btn_lore.clone();
+        btn_char.connect_clicked(move |_| {
+            ge.set_text("Characters");
+            bc.add_css_class("studio-segment-active");
+            bl.remove_css_class("studio-segment-active");
+            br.remove_css_class("studio-segment-active");
+        });
+    }
+    {
+        let ge = group_entry.clone();
+        let bc = btn_char.clone();
+        let bl = btn_loc.clone();
+        let br = btn_lore.clone();
+        btn_loc.connect_clicked(move |_| {
+            ge.set_text("Locations");
+            bl.add_css_class("studio-segment-active");
+            bc.remove_css_class("studio-segment-active");
+            br.remove_css_class("studio-segment-active");
+        });
+    }
+    {
+        let ge = group_entry.clone();
+        let bc = btn_char.clone();
+        let bl = btn_loc.clone();
+        let br = btn_lore.clone();
+        btn_lore.connect_clicked(move |_| {
+            ge.set_text("Lore");
+            br.add_css_class("studio-segment-active");
+            bc.remove_css_class("studio-segment-active");
+            bl.remove_css_class("studio-segment-active");
+        });
+    }
+
+    let title_lbl = gtk::Label::new(Some("Nama Entitas / Judul Catatan"));
+    title_lbl.set_halign(gtk::Align::Start);
+    title_lbl.add_css_class("frontmatter-prop-key");
+    container.append(&title_lbl);
+
+    let title_entry = gtk::Entry::new();
+    title_entry.set_placeholder_text(Some("Mis. Arka atau Pelabuhan Kabut"));
     container.append(&title_entry);
+
+    let create_btn = gtk::Button::with_label("Buat Catatan Dunia");
+    create_btn.add_css_class("suggested-action");
+    create_btn.set_margin_top(2);
+
+    let on_submit = std::rc::Rc::new(on_submit);
+
+    {
+        let popover_weak = popover.downgrade();
+        let group_entry = group_entry.clone();
+        let title_entry = title_entry.clone();
+        let on_submit = on_submit.clone();
+        create_btn.connect_clicked(move |_| {
+            let title = title_entry.text().to_string();
+            if !title.trim().is_empty() {
+                let group = group_entry.text().to_string();
+                on_submit(group, title);
+                title_entry.set_text("");
+                if let Some(pop) = popover_weak.upgrade() {
+                    pop.popdown();
+                }
+            }
+        });
+    }
+
+    {
+        let create_btn = create_btn.clone();
+        title_entry.connect_activate(move |_| {
+            create_btn.emit_clicked();
+        });
+    }
+
     container.append(&create_btn);
     popover.set_child(Some(&container));
     popover
@@ -1421,6 +1649,8 @@ impl SimpleComponent for App {
 
                         // Left: Binder toggle + Vault menu + Quick Switcher + Editor/Corkboard segment
                         pack_start = &gtk::Button {
+                            #[watch]
+                            set_visible: model.vault.is_some(),
                             set_icon_name: "sidebar-show-symbolic",
                             add_css_class: "flat",
                             set_tooltip_text: Some("Tampilkan / Sembunyikan Binder (Ctrl+\\)"),
@@ -1430,57 +1660,287 @@ impl SimpleComponent for App {
                         },
 
                         pack_start = &gtk::MenuButton {
-                            set_icon_name: "folder-open-symbolic",
                             add_css_class: "flat",
+                            add_css_class: "vault-header-btn",
                             set_tooltip_text: Some("Proyek & Folder Vault"),
+
+                            #[wrap(Some)]
+                            set_child = &gtk::Box {
+                                set_orientation: gtk::Orientation::Horizontal,
+                                set_spacing: 6,
+
+                                gtk::Image {
+                                    set_icon_name: Some("folder-open-symbolic"),
+                                    set_pixel_size: 16,
+                                },
+
+                                gtk::Label {
+                                    #[watch]
+                                    set_visible: model.vault.is_some(),
+                                    #[watch]
+                                    set_label: model.vault.as_ref().map(|v| v.config.book.title.as_str()).unwrap_or(""),
+                                    set_max_width_chars: 18,
+                                    set_ellipsize: gtk::pango::EllipsizeMode::End,
+                                    add_css_class: "studio-mode-title",
+                                },
+                            },
 
                             #[wrap(Some)]
                             set_popover = &gtk::Popover {
                                 #[wrap(Some)]
                                 set_child = &gtk::Box {
                                     set_orientation: gtk::Orientation::Vertical,
-                                    set_spacing: 2,
-                                    set_margin_all: 6,
-                                    set_width_request: 220,
+                                    set_spacing: 8,
+                                    set_margin_all: 10,
+                                    set_width_request: 306,
 
-                                    gtk::Button {
+                                    // Active Vault Identity Summary Card
+                                    gtk::Box {
                                         #[watch]
-                                        set_label: model.locale.tr("Buka Folder Vault…  (Ctrl+O)", "Open Vault Folder…  (Ctrl+O)"),
-                                        add_css_class: "flat",
-                                        connect_clicked => AppMsg::RequestOpenVaultDialog,
+                                        set_visible: model.vault.is_some(),
+                                        set_orientation: gtk::Orientation::Vertical,
+                                        set_spacing: 4,
+                                        add_css_class: "vault-summary-card",
+
+                                        gtk::Label {
+                                            #[watch]
+                                            set_label: model.locale.tr("PROYEK AKTIF", "ACTIVE PROJECT"),
+                                            set_halign: gtk::Align::Start,
+                                            add_css_class: "section-heading",
+                                        },
+
+                                        gtk::Label {
+                                            #[watch]
+                                            set_label: model.vault.as_ref().map(|v| v.config.book.title.as_str()).unwrap_or(""),
+                                            set_halign: gtk::Align::Start,
+                                            set_wrap: true,
+                                            add_css_class: "binder-project-title",
+                                        },
+
+                                        gtk::Label {
+                                            #[watch]
+                                            set_label: &model.vault_author_line(),
+                                            set_halign: gtk::Align::Start,
+                                            set_ellipsize: gtk::pango::EllipsizeMode::End,
+                                            add_css_class: "studio-mode-sub",
+                                        },
+
+                                        gtk::Label {
+                                            #[watch]
+                                            set_label: &model.vault_stats_line(),
+                                            set_halign: gtk::Align::Start,
+                                            add_css_class: "inspector-stat-inline",
+                                        },
+
+                                        gtk::Box {
+                                            set_orientation: gtk::Orientation::Horizontal,
+                                            set_spacing: 6,
+                                            set_margin_top: 2,
+
+                                            gtk::Image {
+                                                set_icon_name: Some("folder-symbolic"),
+                                                set_pixel_size: 12,
+                                                set_opacity: 0.55,
+                                            },
+                                            gtk::Label {
+                                                #[watch]
+                                                set_label: &model.vault_short_path(),
+                                                set_hexpand: true,
+                                                set_halign: gtk::Align::Start,
+                                                set_ellipsize: gtk::pango::EllipsizeMode::Middle,
+                                                add_css_class: "vault-path-label",
+                                            },
+                                        },
                                     },
 
-                                    gtk::Button {
+                                    // Active Vault Actions
+                                    gtk::Box {
                                         #[watch]
-                                        set_label: model.locale.tr("Buat Vault Baru…", "New Project Vault…"),
-                                        add_css_class: "flat",
-                                        connect_clicked => AppMsg::RequestInitVaultDialog,
-                                    },
+                                        set_visible: model.vault.is_some(),
+                                        set_orientation: gtk::Orientation::Vertical,
+                                        set_spacing: 2,
 
-                                    gtk::Button {
-                                        #[watch]
-                                        set_visible: model.sample_vault_path.is_some(),
-                                        #[watch]
-                                        set_label: model.locale.tr("Buka Contoh Novel", "Open Sample Novel"),
-                                        add_css_class: "flat",
-                                        connect_clicked => AppMsg::OpenSampleVault,
+                                        gtk::Button {
+                                            add_css_class: "flat",
+                                            add_css_class: "menu-action-row",
+                                            connect_clicked[sender] => move |btn| {
+                                                popdown_parent_popover(btn);
+                                                sender.input(AppMsg::OpenProjectSettingsDialog);
+                                            },
+
+                                            #[wrap(Some)]
+                                            set_child = &gtk::Box {
+                                                set_orientation: gtk::Orientation::Horizontal,
+                                                set_spacing: 10,
+
+                                                gtk::Image {
+                                                    set_icon_name: Some("emblem-system-symbolic"),
+                                                    set_pixel_size: 15,
+                                                    set_opacity: 0.72,
+                                                },
+                                                gtk::Label {
+                                                    #[watch]
+                                                    set_label: model.locale.tr("Pengaturan Buku & Target…", "Project & Book Settings…"),
+                                                    set_hexpand: true,
+                                                    set_halign: gtk::Align::Start,
+                                                },
+                                            },
+                                        },
+
+                                        gtk::Button {
+                                            add_css_class: "flat",
+                                            add_css_class: "menu-action-row",
+                                            connect_clicked[sender] => move |btn| {
+                                                popdown_parent_popover(btn);
+                                                sender.input(AppMsg::ReloadVault);
+                                            },
+
+                                            #[wrap(Some)]
+                                            set_child = &gtk::Box {
+                                                set_orientation: gtk::Orientation::Horizontal,
+                                                set_spacing: 10,
+
+                                                gtk::Image {
+                                                    set_icon_name: Some("view-refresh-symbolic"),
+                                                    set_pixel_size: 15,
+                                                    set_opacity: 0.72,
+                                                },
+                                                gtk::Label {
+                                                    #[watch]
+                                                    set_label: model.locale.tr("Segarkan Berkas & Indeks SQLite", "Reload Vault & SQLite Index"),
+                                                    set_hexpand: true,
+                                                    set_halign: gtk::Align::Start,
+                                                },
+                                            },
+                                        },
                                     },
 
                                     gtk::Separator {
                                         #[watch]
                                         set_visible: model.vault.is_some(),
                                         set_orientation: gtk::Orientation::Horizontal,
-                                        set_margin_top: 4,
-                                        set_margin_bottom: 4,
                                     },
 
-                                    gtk::Button {
-                                        #[watch]
-                                        set_visible: model.vault.is_some(),
-                                        #[watch]
-                                        set_label: model.locale.tr("Muat Ulang Indeks Vault", "Reload Vault Index"),
-                                        add_css_class: "flat",
-                                        connect_clicked => AppMsg::ReloadVault,
+                                    // Global Vault Switch / Creation Actions
+                                    gtk::Box {
+                                        set_orientation: gtk::Orientation::Vertical,
+                                        set_spacing: 2,
+
+                                        gtk::Button {
+                                            add_css_class: "flat",
+                                            add_css_class: "menu-action-row",
+                                            connect_clicked[sender] => move |btn| {
+                                                popdown_parent_popover(btn);
+                                                sender.input(AppMsg::RequestOpenVaultDialog);
+                                            },
+
+                                            #[wrap(Some)]
+                                            set_child = &gtk::Box {
+                                                set_orientation: gtk::Orientation::Horizontal,
+                                                set_spacing: 10,
+
+                                                gtk::Image {
+                                                    set_icon_name: Some("folder-open-symbolic"),
+                                                    set_pixel_size: 15,
+                                                    set_opacity: 0.72,
+                                                },
+                                                gtk::Label {
+                                                    #[watch]
+                                                    set_label: model.locale.tr("Buka Folder Vault…", "Open Vault Folder…"),
+                                                    set_hexpand: true,
+                                                    set_halign: gtk::Align::Start,
+                                                },
+                                                gtk::Label {
+                                                    set_label: "Ctrl+O",
+                                                    add_css_class: "kbd-pill",
+                                                },
+                                            },
+                                        },
+
+                                        gtk::Button {
+                                            add_css_class: "flat",
+                                            add_css_class: "menu-action-row",
+                                            connect_clicked[sender] => move |btn| {
+                                                popdown_parent_popover(btn);
+                                                sender.input(AppMsg::RequestInitVaultDialog);
+                                            },
+
+                                            #[wrap(Some)]
+                                            set_child = &gtk::Box {
+                                                set_orientation: gtk::Orientation::Horizontal,
+                                                set_spacing: 10,
+
+                                                gtk::Image {
+                                                    set_icon_name: Some("folder-new-symbolic"),
+                                                    set_pixel_size: 15,
+                                                    set_opacity: 0.72,
+                                                },
+                                                gtk::Label {
+                                                    #[watch]
+                                                    set_label: model.locale.tr("Buat Vault Proyek Baru…", "Create New Vault…"),
+                                                    set_hexpand: true,
+                                                    set_halign: gtk::Align::Start,
+                                                },
+                                            },
+                                        },
+
+                                        gtk::Button {
+                                            #[watch]
+                                            set_visible: model.sample_vault_path.is_some(),
+                                            add_css_class: "flat",
+                                            add_css_class: "menu-action-row",
+                                            connect_clicked[sender] => move |btn| {
+                                                popdown_parent_popover(btn);
+                                                sender.input(AppMsg::OpenSampleVault);
+                                            },
+
+                                            #[wrap(Some)]
+                                            set_child = &gtk::Box {
+                                                set_orientation: gtk::Orientation::Horizontal,
+                                                set_spacing: 10,
+
+                                                gtk::Image {
+                                                    set_icon_name: Some("accessories-dictionary-symbolic"),
+                                                    set_pixel_size: 15,
+                                                    set_opacity: 0.72,
+                                                },
+                                                gtk::Label {
+                                                    #[watch]
+                                                    set_label: model.locale.tr("Buka Contoh Novel", "Open Sample Novel"),
+                                                    set_hexpand: true,
+                                                    set_halign: gtk::Align::Start,
+                                                },
+                                            },
+                                        },
+
+                                        gtk::Button {
+                                            #[watch]
+                                            set_visible: model.vault.is_some(),
+                                            add_css_class: "flat",
+                                            add_css_class: "menu-action-row",
+                                            connect_clicked[sender] => move |btn| {
+                                                popdown_parent_popover(btn);
+                                                sender.input(AppMsg::CloseVault);
+                                            },
+
+                                            #[wrap(Some)]
+                                            set_child = &gtk::Box {
+                                                set_orientation: gtk::Orientation::Horizontal,
+                                                set_spacing: 10,
+
+                                                gtk::Image {
+                                                    set_icon_name: Some("go-home-symbolic"),
+                                                    set_pixel_size: 15,
+                                                    set_opacity: 0.72,
+                                                },
+                                                gtk::Label {
+                                                    #[watch]
+                                                    set_label: model.locale.tr("Tutup Vault (Ke Beranda)", "Close Vault (Back to Hub)"),
+                                                    set_hexpand: true,
+                                                    set_halign: gtk::Align::Start,
+                                                },
+                                            },
+                                        },
                                     },
                                 }
                             },
@@ -1521,6 +1981,8 @@ impl SimpleComponent for App {
 
                         // Right: Inspector toggle + Export + Split View + Unified Studio & Typography (`Aa`)
                         pack_end = &gtk::Button {
+                            #[watch]
+                            set_visible: model.vault.is_some(),
                             set_icon_name: "sidebar-show-right-symbolic",
                             add_css_class: "flat",
                             set_tooltip_text: Some("Tampilkan / Sembunyikan Inspektur (Ctrl+Alt+I)"),
@@ -1561,10 +2023,9 @@ impl SimpleComponent for App {
                                     set_orientation: gtk::Orientation::Vertical,
                                     set_spacing: 10,
                                     set_margin_all: 12,
-                                    set_width_request: 280,
-                                    add_css_class: "studio-popover",
+                                    set_width_request: 344,
 
-                                    // 1. Paper / Theme Selector
+                                    // 1. Paper / Theme Swatches
                                     gtk::Label {
                                         #[watch]
                                         set_label: model.locale.tr("TEMA KERTAS", "APPEARANCE"),
@@ -1574,39 +2035,110 @@ impl SimpleComponent for App {
 
                                     gtk::Box {
                                         set_orientation: gtk::Orientation::Horizontal,
+                                        set_spacing: 6,
                                         set_homogeneous: true,
-                                        add_css_class: "linked",
 
                                         gtk::Button {
+                                            add_css_class: "flat",
+                                            add_css_class: "paper-swatch-btn",
                                             #[watch]
-                                            set_label: model.locale.tr("Sistem", "Auto"),
-                                            #[watch]
-                                            set_class_active: ("studio-segment-active", model.theme == AppTheme::System),
+                                            set_class_active: ("paper-swatch-active", model.theme == AppTheme::System),
                                             connect_clicked => AppMsg::SetTheme(AppTheme::System),
+
+                                            #[wrap(Some)]
+                                            set_child = &gtk::Box {
+                                                set_orientation: gtk::Orientation::Horizontal,
+                                                set_spacing: 6,
+                                                set_halign: gtk::Align::Center,
+
+                                                gtk::Box {
+                                                    add_css_class: "swatch-dot",
+                                                    add_css_class: "swatch-dot-auto",
+                                                    set_valign: gtk::Align::Center,
+                                                },
+                                                gtk::Label {
+                                                    #[watch]
+                                                    set_label: model.locale.tr("Sistem", "Auto"),
+                                                },
+                                            },
                                         },
+
                                         gtk::Button {
+                                            add_css_class: "flat",
+                                            add_css_class: "paper-swatch-btn",
                                             #[watch]
-                                            set_label: model.locale.tr("Terang", "Light"),
-                                            #[watch]
-                                            set_class_active: ("studio-segment-active", model.theme == AppTheme::Light),
+                                            set_class_active: ("paper-swatch-active", model.theme == AppTheme::Light),
                                             connect_clicked => AppMsg::SetTheme(AppTheme::Light),
+
+                                            #[wrap(Some)]
+                                            set_child = &gtk::Box {
+                                                set_orientation: gtk::Orientation::Horizontal,
+                                                set_spacing: 6,
+                                                set_halign: gtk::Align::Center,
+
+                                                gtk::Box {
+                                                    add_css_class: "swatch-dot",
+                                                    add_css_class: "swatch-dot-light",
+                                                    set_valign: gtk::Align::Center,
+                                                },
+                                                gtk::Label {
+                                                    #[watch]
+                                                    set_label: model.locale.tr("Terang", "Light"),
+                                                },
+                                            },
                                         },
+
                                         gtk::Button {
-                                            set_label: "Sepia",
+                                            add_css_class: "flat",
+                                            add_css_class: "paper-swatch-btn",
                                             #[watch]
-                                            set_class_active: ("studio-segment-active", model.theme == AppTheme::Sepia),
+                                            set_class_active: ("paper-swatch-active", model.theme == AppTheme::Sepia),
                                             connect_clicked => AppMsg::SetTheme(AppTheme::Sepia),
+
+                                            #[wrap(Some)]
+                                            set_child = &gtk::Box {
+                                                set_orientation: gtk::Orientation::Horizontal,
+                                                set_spacing: 6,
+                                                set_halign: gtk::Align::Center,
+
+                                                gtk::Box {
+                                                    add_css_class: "swatch-dot",
+                                                    add_css_class: "swatch-dot-sepia",
+                                                    set_valign: gtk::Align::Center,
+                                                },
+                                                gtk::Label {
+                                                    set_label: "Sepia",
+                                                },
+                                            },
                                         },
+
                                         gtk::Button {
+                                            add_css_class: "flat",
+                                            add_css_class: "paper-swatch-btn",
                                             #[watch]
-                                            set_label: model.locale.tr("Gelap", "Dark"),
-                                            #[watch]
-                                            set_class_active: ("studio-segment-active", model.theme == AppTheme::Dark),
+                                            set_class_active: ("paper-swatch-active", model.theme == AppTheme::Dark),
                                             connect_clicked => AppMsg::SetTheme(AppTheme::Dark),
+
+                                            #[wrap(Some)]
+                                            set_child = &gtk::Box {
+                                                set_orientation: gtk::Orientation::Horizontal,
+                                                set_spacing: 6,
+                                                set_halign: gtk::Align::Center,
+
+                                                gtk::Box {
+                                                    add_css_class: "swatch-dot",
+                                                    add_css_class: "swatch-dot-dark",
+                                                    set_valign: gtk::Align::Center,
+                                                },
+                                                gtk::Label {
+                                                    #[watch]
+                                                    set_label: model.locale.tr("Gelap", "Dark"),
+                                                },
+                                            },
                                         },
                                     },
 
-                                    // 2. Prose Typography
+                                    // 2. Prose Typography Card (Every Row Clearly Labeled)
                                     gtk::Label {
                                         #[watch]
                                         set_label: model.locale.tr("TIPOGRAFI PROSA", "TYPOGRAPHY"),
@@ -1616,133 +2148,167 @@ impl SimpleComponent for App {
                                     },
 
                                     gtk::Box {
-                                        set_orientation: gtk::Orientation::Horizontal,
-                                        set_homogeneous: true,
-                                        add_css_class: "linked",
-
-                                        gtk::Button {
-                                            set_label: "Serif",
-                                            #[watch]
-                                            set_class_active: ("studio-segment-active", model.appearance.font_family == EditorFontFamily::Serif),
-                                            connect_clicked => AppMsg::SetFontFamily(EditorFontFamily::Serif),
-                                        },
-                                        gtk::Button {
-                                            set_label: "Sans",
-                                            #[watch]
-                                            set_class_active: ("studio-segment-active", model.appearance.font_family == EditorFontFamily::Sans),
-                                            connect_clicked => AppMsg::SetFontFamily(EditorFontFamily::Sans),
-                                        },
-                                        gtk::Button {
-                                            set_label: "Mono",
-                                            #[watch]
-                                            set_class_active: ("studio-segment-active", model.appearance.font_family == EditorFontFamily::Monospace),
-                                            connect_clicked => AppMsg::SetFontFamily(EditorFontFamily::Monospace),
-                                        },
-                                    },
-
-                                    gtk::Box {
-                                        set_orientation: gtk::Orientation::Horizontal,
+                                        set_orientation: gtk::Orientation::Vertical,
                                         set_spacing: 8,
+                                        add_css_class: "popover-surface-card",
 
-                                        gtk::Label {
-                                            #[watch]
-                                            set_label: model.locale.tr("Ukuran Huruf", "Font Size"),
-                                            set_hexpand: true,
-                                            set_halign: gtk::Align::Start,
-                                            add_css_class: "inspector-stat-label",
-                                        },
-
+                                        // Font Family
                                         gtk::Box {
                                             set_orientation: gtk::Orientation::Horizontal,
+                                            set_homogeneous: true,
                                             add_css_class: "linked",
 
                                             gtk::Button {
-                                                set_label: "A−",
-                                                connect_clicked => AppMsg::AdjustFontSize(-1),
-                                            },
-                                            gtk::Button {
+                                                set_label: "Serif",
                                                 #[watch]
-                                                set_label: &format!("{} pt", model.appearance.font_size_pt),
-                                                set_sensitive: false,
+                                                set_class_active: ("studio-segment-active", model.appearance.font_family == EditorFontFamily::Serif),
+                                                connect_clicked => AppMsg::SetFontFamily(EditorFontFamily::Serif),
                                             },
                                             gtk::Button {
-                                                set_label: "A+",
-                                                connect_clicked => AppMsg::AdjustFontSize(1),
+                                                set_label: "Sans",
+                                                #[watch]
+                                                set_class_active: ("studio-segment-active", model.appearance.font_family == EditorFontFamily::Sans),
+                                                connect_clicked => AppMsg::SetFontFamily(EditorFontFamily::Sans),
+                                            },
+                                            gtk::Button {
+                                                set_label: "Mono",
+                                                #[watch]
+                                                set_class_active: ("studio-segment-active", model.appearance.font_family == EditorFontFamily::Monospace),
+                                                connect_clicked => AppMsg::SetFontFamily(EditorFontFamily::Monospace),
+                                            },
+                                        },
+
+                                        // Row A: Font Size
+                                        gtk::Box {
+                                            set_orientation: gtk::Orientation::Horizontal,
+                                            set_spacing: 8,
+
+                                            gtk::Label {
+                                                #[watch]
+                                                set_label: model.locale.tr("Ukuran Huruf", "Font Size"),
+                                                set_hexpand: true,
+                                                set_halign: gtk::Align::Start,
+                                                add_css_class: "studio-prop-label",
+                                            },
+
+                                            gtk::Box {
+                                                set_orientation: gtk::Orientation::Horizontal,
+                                                add_css_class: "linked",
+
+                                                gtk::Button {
+                                                    set_label: "−",
+                                                    connect_clicked => AppMsg::AdjustFontSize(-1),
+                                                },
+                                                gtk::Button {
+                                                    #[watch]
+                                                    set_label: &format!("{} pt", model.appearance.font_size_pt),
+                                                    set_sensitive: false,
+                                                    add_css_class: "studio-stepper-val",
+                                                },
+                                                gtk::Button {
+                                                    set_label: "+",
+                                                    connect_clicked => AppMsg::AdjustFontSize(1),
+                                                },
+                                            },
+                                        },
+
+                                        // Row B: Column Width (Explicitly Labeled)
+                                        gtk::Box {
+                                            set_orientation: gtk::Orientation::Horizontal,
+                                            set_spacing: 8,
+
+                                            gtk::Label {
+                                                #[watch]
+                                                set_label: model.locale.tr("Lebar Kolom", "Column Width"),
+                                                set_hexpand: true,
+                                                set_halign: gtk::Align::Start,
+                                                add_css_class: "studio-prop-label",
+                                            },
+
+                                            gtk::Box {
+                                                set_orientation: gtk::Orientation::Horizontal,
+                                                add_css_class: "linked",
+
+                                                gtk::Button {
+                                                    #[watch]
+                                                    set_label: model.locale.tr("Sempit", "Narrow"),
+                                                    #[watch]
+                                                    set_class_active: ("studio-segment-active", model.appearance.max_line_width_px <= 640),
+                                                    connect_clicked => AppMsg::SetMaxColumnWidth(620),
+                                                },
+                                                gtk::Button {
+                                                    set_label: "Ideal",
+                                                    #[watch]
+                                                    set_class_active: ("studio-segment-active", model.appearance.max_line_width_px > 640 && model.appearance.max_line_width_px < 900),
+                                                    connect_clicked => AppMsg::SetMaxColumnWidth(760),
+                                                },
+                                                gtk::Button {
+                                                    #[watch]
+                                                    set_label: model.locale.tr("Lebar", "Wide"),
+                                                    #[watch]
+                                                    set_class_active: ("studio-segment-active", model.appearance.max_line_width_px >= 900),
+                                                    connect_clicked => AppMsg::SetMaxColumnWidth(940),
+                                                },
+                                            },
+                                        },
+
+                                        // Row C: Line Spacing (Explicitly Labeled)
+                                        gtk::Box {
+                                            set_orientation: gtk::Orientation::Horizontal,
+                                            set_spacing: 8,
+
+                                            gtk::Label {
+                                                #[watch]
+                                                set_label: model.locale.tr("Spasi Baris", "Line Spacing"),
+                                                set_hexpand: true,
+                                                set_halign: gtk::Align::Start,
+                                                add_css_class: "studio-prop-label",
+                                            },
+
+                                            gtk::Box {
+                                                set_orientation: gtk::Orientation::Horizontal,
+                                                add_css_class: "linked",
+
+                                                gtk::Button {
+                                                    #[watch]
+                                                    set_label: model.locale.tr("Rapat", "Compact"),
+                                                    #[watch]
+                                                    set_class_active: ("studio-segment-active", model.appearance.line_spacing_px <= 4),
+                                                    connect_clicked => AppMsg::SetLineSpacing(3),
+                                                },
+                                                gtk::Button {
+                                                    #[watch]
+                                                    set_label: model.locale.tr("Nyaman", "Normal"),
+                                                    #[watch]
+                                                    set_class_active: ("studio-segment-active", model.appearance.line_spacing_px > 4 && model.appearance.line_spacing_px < 9),
+                                                    connect_clicked => AppMsg::SetLineSpacing(6),
+                                                },
+                                                gtk::Button {
+                                                    #[watch]
+                                                    set_label: model.locale.tr("Lega", "Relaxed"),
+                                                    #[watch]
+                                                    set_class_active: ("studio-segment-active", model.appearance.line_spacing_px >= 9),
+                                                    connect_clicked => AppMsg::SetLineSpacing(10),
+                                                },
                                             },
                                         },
                                     },
 
-                                    gtk::Box {
-                                        set_orientation: gtk::Orientation::Horizontal,
-                                        set_homogeneous: true,
-                                        add_css_class: "linked",
-
-                                        gtk::Button {
-                                            #[watch]
-                                            set_label: model.locale.tr("Sempit", "Narrow"),
-                                            #[watch]
-                                            set_class_active: ("studio-segment-active", model.appearance.max_line_width_px <= 640),
-                                            connect_clicked => AppMsg::SetMaxColumnWidth(620),
-                                        },
-                                        gtk::Button {
-                                            set_label: "Ideal",
-                                            #[watch]
-                                            set_class_active: ("studio-segment-active", model.appearance.max_line_width_px > 640 && model.appearance.max_line_width_px < 900),
-                                            connect_clicked => AppMsg::SetMaxColumnWidth(760),
-                                        },
-                                        gtk::Button {
-                                            #[watch]
-                                            set_label: model.locale.tr("Lebar", "Wide"),
-                                            #[watch]
-                                            set_class_active: ("studio-segment-active", model.appearance.max_line_width_px >= 900),
-                                            connect_clicked => AppMsg::SetMaxColumnWidth(940),
-                                        },
-                                    },
-
-                                    gtk::Box {
-                                        set_orientation: gtk::Orientation::Horizontal,
-                                        set_homogeneous: true,
-                                        add_css_class: "linked",
-
-                                        gtk::Button {
-                                            #[watch]
-                                            set_label: model.locale.tr("Rapat", "Compact"),
-                                            #[watch]
-                                            set_class_active: ("studio-segment-active", model.appearance.line_spacing_px <= 4),
-                                            connect_clicked => AppMsg::SetLineSpacing(3),
-                                        },
-                                        gtk::Button {
-                                            #[watch]
-                                            set_label: model.locale.tr("Nyaman", "Normal"),
-                                            #[watch]
-                                            set_class_active: ("studio-segment-active", model.appearance.line_spacing_px > 4 && model.appearance.line_spacing_px < 9),
-                                            connect_clicked => AppMsg::SetLineSpacing(6),
-                                        },
-                                        gtk::Button {
-                                            #[watch]
-                                            set_label: model.locale.tr("Lega", "Relaxed"),
-                                            #[watch]
-                                            set_class_active: ("studio-segment-active", model.appearance.line_spacing_px >= 9),
-                                            connect_clicked => AppMsg::SetLineSpacing(10),
-                                        },
-                                    },
-
-                                    gtk::Separator {
-                                        set_orientation: gtk::Orientation::Horizontal,
-                                    },
-
-                                    // 3. Writing Modes & Focus Controls
+                                    // 3. Writing Modes Card (Icon + Title + Micro-Description + Shortcut + Pill State)
                                     gtk::Label {
                                         #[watch]
                                         set_label: model.locale.tr("MODE MENULIS", "WRITING MODES"),
                                         set_halign: gtk::Align::Start,
+                                        set_margin_top: 2,
                                         add_css_class: "section-heading",
                                     },
 
                                     gtk::Box {
                                         set_orientation: gtk::Orientation::Vertical,
-                                        set_spacing: 2,
+                                        set_spacing: 3,
+                                        add_css_class: "popover-surface-card",
 
+                                        // Mode 1: Hybrid Live-Preview
                                         gtk::Button {
                                             add_css_class: "flat",
                                             add_css_class: "studio-mode-row",
@@ -1751,14 +2317,49 @@ impl SimpleComponent for App {
                                             #[wrap(Some)]
                                             set_child = &gtk::Box {
                                                 set_orientation: gtk::Orientation::Horizontal,
-                                                gtk::Label {
-                                                    set_label: "Hybrid Live-Preview",
-                                                    set_hexpand: true,
-                                                    set_halign: gtk::Align::Start,
+                                                set_spacing: 10,
+
+                                                gtk::Image {
+                                                    set_icon_name: Some("view-reveal-symbolic"),
+                                                    set_pixel_size: 15,
+                                                    set_opacity: 0.72,
+                                                    set_valign: gtk::Align::Center,
                                                 },
+
+                                                gtk::Box {
+                                                    set_orientation: gtk::Orientation::Vertical,
+                                                    set_spacing: 1,
+                                                    set_hexpand: true,
+
+                                                    gtk::Box {
+                                                        set_orientation: gtk::Orientation::Horizontal,
+                                                        set_spacing: 6,
+                                                        gtk::Label {
+                                                            set_label: "Hybrid Live-Preview",
+                                                            set_halign: gtk::Align::Start,
+                                                            add_css_class: "studio-mode-title",
+                                                        },
+                                                        gtk::Label {
+                                                            set_label: "Ctrl+M",
+                                                            add_css_class: "kbd-pill",
+                                                        },
+                                                    },
+
+                                                    gtk::Label {
+                                                        #[watch]
+                                                        set_label: model.locale.tr(
+                                                            "Sembunyikan markah Markdown di luar kursor",
+                                                            "Hide Markdown markers outside active line",
+                                                        ),
+                                                        set_halign: gtk::Align::Start,
+                                                        add_css_class: "studio-mode-sub",
+                                                    },
+                                                },
+
                                                 gtk::Label {
                                                     #[watch]
                                                     set_label: if model.live_preview { "ON" } else { "OFF" },
+                                                    set_valign: gtk::Align::Center,
                                                     #[watch]
                                                     set_class_active: ("studio-badge-on", model.live_preview),
                                                     #[watch]
@@ -1767,6 +2368,7 @@ impl SimpleComponent for App {
                                             },
                                         },
 
+                                        // Mode 2: Paragraph Focus
                                         gtk::Button {
                                             add_css_class: "flat",
                                             add_css_class: "studio-mode-row",
@@ -1775,15 +2377,50 @@ impl SimpleComponent for App {
                                             #[wrap(Some)]
                                             set_child = &gtk::Box {
                                                 set_orientation: gtk::Orientation::Horizontal,
-                                                gtk::Label {
-                                                    #[watch]
-                                                    set_label: model.locale.tr("Fokus Paragraf", "Paragraph Focus"),
-                                                    set_hexpand: true,
-                                                    set_halign: gtk::Align::Start,
+                                                set_spacing: 10,
+
+                                                gtk::Image {
+                                                    set_icon_name: Some("find-location-symbolic"),
+                                                    set_pixel_size: 15,
+                                                    set_opacity: 0.72,
+                                                    set_valign: gtk::Align::Center,
                                                 },
+
+                                                gtk::Box {
+                                                    set_orientation: gtk::Orientation::Vertical,
+                                                    set_spacing: 1,
+                                                    set_hexpand: true,
+
+                                                    gtk::Box {
+                                                        set_orientation: gtk::Orientation::Horizontal,
+                                                        set_spacing: 6,
+                                                        gtk::Label {
+                                                            #[watch]
+                                                            set_label: model.locale.tr("Fokus Paragraf", "Paragraph Focus"),
+                                                            set_halign: gtk::Align::Start,
+                                                            add_css_class: "studio-mode-title",
+                                                        },
+                                                        gtk::Label {
+                                                            set_label: "Ctrl+Shift+F",
+                                                            add_css_class: "kbd-pill",
+                                                        },
+                                                    },
+
+                                                    gtk::Label {
+                                                        #[watch]
+                                                        set_label: model.locale.tr(
+                                                            "Redupkan paragraf selain yang sedang diketik",
+                                                            "Dim surrounding paragraphs while drafting",
+                                                        ),
+                                                        set_halign: gtk::Align::Start,
+                                                        add_css_class: "studio-mode-sub",
+                                                    },
+                                                },
+
                                                 gtk::Label {
                                                     #[watch]
                                                     set_label: if model.focus_mode { "ON" } else { "OFF" },
+                                                    set_valign: gtk::Align::Center,
                                                     #[watch]
                                                     set_class_active: ("studio-badge-on", model.focus_mode),
                                                     #[watch]
@@ -1792,6 +2429,7 @@ impl SimpleComponent for App {
                                             },
                                         },
 
+                                        // Mode 3: Typewriter Scroll
                                         gtk::Button {
                                             add_css_class: "flat",
                                             add_css_class: "studio-mode-row",
@@ -1800,14 +2438,49 @@ impl SimpleComponent for App {
                                             #[wrap(Some)]
                                             set_child = &gtk::Box {
                                                 set_orientation: gtk::Orientation::Horizontal,
-                                                gtk::Label {
-                                                    set_label: "Typewriter Scroll",
-                                                    set_hexpand: true,
-                                                    set_halign: gtk::Align::Start,
+                                                set_spacing: 10,
+
+                                                gtk::Image {
+                                                    set_icon_name: Some("format-justify-center-symbolic"),
+                                                    set_pixel_size: 15,
+                                                    set_opacity: 0.72,
+                                                    set_valign: gtk::Align::Center,
                                                 },
+
+                                                gtk::Box {
+                                                    set_orientation: gtk::Orientation::Vertical,
+                                                    set_spacing: 1,
+                                                    set_hexpand: true,
+
+                                                    gtk::Box {
+                                                        set_orientation: gtk::Orientation::Horizontal,
+                                                        set_spacing: 6,
+                                                        gtk::Label {
+                                                            set_label: "Typewriter Scroll",
+                                                            set_halign: gtk::Align::Start,
+                                                            add_css_class: "studio-mode-title",
+                                                        },
+                                                        gtk::Label {
+                                                            set_label: "Ctrl+Shift+T",
+                                                            add_css_class: "kbd-pill",
+                                                        },
+                                                    },
+
+                                                    gtk::Label {
+                                                        #[watch]
+                                                        set_label: model.locale.tr(
+                                                            "Jaga baris aktif tetap sejajar di tengah layar",
+                                                            "Keep active typing line centered vertically",
+                                                        ),
+                                                        set_halign: gtk::Align::Start,
+                                                        add_css_class: "studio-mode-sub",
+                                                    },
+                                                },
+
                                                 gtk::Label {
                                                     #[watch]
                                                     set_label: if model.typewriter_mode { "ON" } else { "OFF" },
+                                                    set_valign: gtk::Align::Center,
                                                     #[watch]
                                                     set_class_active: ("studio-badge-on", model.typewriter_mode),
                                                     #[watch]
@@ -1816,6 +2489,7 @@ impl SimpleComponent for App {
                                             },
                                         },
 
+                                        // Mode 4: Zen Mode
                                         gtk::Button {
                                             add_css_class: "flat",
                                             add_css_class: "studio-mode-row",
@@ -1824,15 +2498,50 @@ impl SimpleComponent for App {
                                             #[wrap(Some)]
                                             set_child = &gtk::Box {
                                                 set_orientation: gtk::Orientation::Horizontal,
-                                                gtk::Label {
-                                                    #[watch]
-                                                    set_label: model.locale.tr("Mode Zen (Tanpa Panel)", "Zen Mode (Distraction-Free)"),
-                                                    set_hexpand: true,
-                                                    set_halign: gtk::Align::Start,
+                                                set_spacing: 10,
+
+                                                gtk::Image {
+                                                    set_icon_name: Some("fullscreen-symbolic"),
+                                                    set_pixel_size: 15,
+                                                    set_opacity: 0.72,
+                                                    set_valign: gtk::Align::Center,
                                                 },
+
+                                                gtk::Box {
+                                                    set_orientation: gtk::Orientation::Vertical,
+                                                    set_spacing: 1,
+                                                    set_hexpand: true,
+
+                                                    gtk::Box {
+                                                        set_orientation: gtk::Orientation::Horizontal,
+                                                        set_spacing: 6,
+                                                        gtk::Label {
+                                                            #[watch]
+                                                            set_label: model.locale.tr("Mode Zen", "Zen Mode"),
+                                                            set_halign: gtk::Align::Start,
+                                                            add_css_class: "studio-mode-title",
+                                                        },
+                                                        gtk::Label {
+                                                            set_label: "Ctrl+Shift+D",
+                                                            add_css_class: "kbd-pill",
+                                                        },
+                                                    },
+
+                                                    gtk::Label {
+                                                        #[watch]
+                                                        set_label: model.locale.tr(
+                                                            "Sembunyikan panel kiri, kanan & bilah status",
+                                                            "Hide sidebars and status bar while writing",
+                                                        ),
+                                                        set_halign: gtk::Align::Start,
+                                                        add_css_class: "studio-mode-sub",
+                                                    },
+                                                },
+
                                                 gtk::Label {
                                                     #[watch]
                                                     set_label: if model.distraction_free { "ON" } else { "OFF" },
+                                                    set_valign: gtk::Align::Center,
                                                     #[watch]
                                                     set_class_active: ("studio-badge-on", model.distraction_free),
                                                     #[watch]
@@ -1841,6 +2550,7 @@ impl SimpleComponent for App {
                                             },
                                         },
 
+                                        // Mode 5: Smart Typography
                                         gtk::Button {
                                             add_css_class: "flat",
                                             add_css_class: "studio-mode-row",
@@ -1849,14 +2559,41 @@ impl SimpleComponent for App {
                                             #[wrap(Some)]
                                             set_child = &gtk::Box {
                                                 set_orientation: gtk::Orientation::Horizontal,
-                                                gtk::Label {
-                                                    set_label: "Smart Typography  (— … “ ”)",
-                                                    set_hexpand: true,
-                                                    set_halign: gtk::Align::Start,
+                                                set_spacing: 10,
+
+                                                gtk::Image {
+                                                    set_icon_name: Some("font-x-generic-symbolic"),
+                                                    set_pixel_size: 15,
+                                                    set_opacity: 0.72,
+                                                    set_valign: gtk::Align::Center,
                                                 },
+
+                                                gtk::Box {
+                                                    set_orientation: gtk::Orientation::Vertical,
+                                                    set_spacing: 1,
+                                                    set_hexpand: true,
+
+                                                    gtk::Label {
+                                                        set_label: "Smart Typography",
+                                                        set_halign: gtk::Align::Start,
+                                                        add_css_class: "studio-mode-title",
+                                                    },
+
+                                                    gtk::Label {
+                                                        #[watch]
+                                                        set_label: model.locale.tr(
+                                                            "Otomatis tanda pisah (—), elipsis (…) & kutip (“ ”)",
+                                                            "Auto em-dash (—), ellipsis (…) & curly quotes (“ ”)",
+                                                        ),
+                                                        set_halign: gtk::Align::Start,
+                                                        add_css_class: "studio-mode-sub",
+                                                    },
+                                                },
+
                                                 gtk::Label {
                                                     #[watch]
                                                     set_label: if model.smart_typography { "ON" } else { "OFF" },
+                                                    set_valign: gtk::Align::Center,
                                                     #[watch]
                                                     set_class_active: ("studio-badge-on", model.smart_typography),
                                                     #[watch]
@@ -1866,27 +2603,36 @@ impl SimpleComponent for App {
                                         },
                                     },
 
-                                    gtk::Separator {
-                                        set_orientation: gtk::Orientation::Horizontal,
-                                    },
-
-                                    // 4. UI Language Switcher
+                                    // 4. Labeled UI Language Footer
                                     gtk::Box {
                                         set_orientation: gtk::Orientation::Horizontal,
-                                        set_homogeneous: true,
-                                        add_css_class: "linked",
+                                        set_spacing: 8,
+                                        set_margin_top: 2,
 
-                                        gtk::Button {
-                                            set_label: "Bahasa Indonesia",
+                                        gtk::Label {
                                             #[watch]
-                                            set_class_active: ("studio-segment-active", model.locale == UiLocale::Id),
-                                            connect_clicked => AppMsg::SetLocale(UiLocale::Id),
+                                            set_label: model.locale.tr("Bahasa Antarmuka", "Interface Language"),
+                                            set_hexpand: true,
+                                            set_halign: gtk::Align::Start,
+                                            add_css_class: "studio-prop-label",
                                         },
-                                        gtk::Button {
-                                            set_label: "English",
-                                            #[watch]
-                                            set_class_active: ("studio-segment-active", model.locale == UiLocale::En),
-                                            connect_clicked => AppMsg::SetLocale(UiLocale::En),
+
+                                        gtk::Box {
+                                            set_orientation: gtk::Orientation::Horizontal,
+                                            add_css_class: "linked",
+
+                                            gtk::Button {
+                                                set_label: "Indonesia",
+                                                #[watch]
+                                                set_class_active: ("studio-segment-active", model.locale == UiLocale::Id),
+                                                connect_clicked => AppMsg::SetLocale(UiLocale::Id),
+                                            },
+                                            gtk::Button {
+                                                set_label: "English",
+                                                #[watch]
+                                                set_class_active: ("studio-segment-active", model.locale == UiLocale::En),
+                                                connect_clicked => AppMsg::SetLocale(UiLocale::En),
+                                            },
                                         },
                                     },
                                 }
@@ -1913,33 +2659,53 @@ impl SimpleComponent for App {
                             #[wrap(Some)]
                             set_start_child = &gtk::Box {
                                 #[watch]
-                                set_visible: model.show_binder,
+                                set_visible: model.show_binder && model.vault.is_some(),
                                 set_orientation: gtk::Orientation::Vertical,
-                                set_width_request: 248,
+                                set_width_request: 254,
                                 add_css_class: "binder-sidebar",
 
+                                // Project Identity Card inside Binder
                                 gtk::Box {
-                                    set_orientation: gtk::Orientation::Horizontal,
-                                    set_spacing: 6,
-                                    add_css_class: "binder-project-header",
+                                    set_orientation: gtk::Orientation::Vertical,
+                                    set_spacing: 3,
+                                    add_css_class: "binder-project-card",
+
+                                    gtk::Box {
+                                        set_orientation: gtk::Orientation::Horizontal,
+                                        set_spacing: 4,
+
+                                        gtk::Label {
+                                            #[watch]
+                                            set_label: model.vault.as_ref().map(|v| v.config.book.title.as_str()).unwrap_or("Proyek"),
+                                            set_hexpand: true,
+                                            set_halign: gtk::Align::Start,
+                                            set_ellipsize: gtk::pango::EllipsizeMode::End,
+                                            add_css_class: "binder-project-title",
+                                        },
+
+                                        gtk::Button {
+                                            set_icon_name: "emblem-system-symbolic",
+                                            add_css_class: "flat",
+                                            add_css_class: "compact-icon-btn",
+                                            set_tooltip_text: Some("Pengaturan Buku & Target Proyek"),
+                                            connect_clicked => AppMsg::OpenProjectSettingsDialog,
+                                        },
+
+                                        gtk::Button {
+                                            set_icon_name: "view-refresh-symbolic",
+                                            add_css_class: "flat",
+                                            add_css_class: "compact-icon-btn",
+                                            set_tooltip_text: Some("Segarkan berkas & indeks SQLite"),
+                                            connect_clicked => AppMsg::ReloadVault,
+                                        },
+                                    },
 
                                     gtk::Label {
                                         #[watch]
-                                        set_label: model.vault.as_ref().map(|v| v.config.book.title.as_str()).unwrap_or("Proyek"),
-                                        set_hexpand: true,
+                                        set_label: &model.binder_project_subtitle(),
                                         set_halign: gtk::Align::Start,
                                         set_ellipsize: gtk::pango::EllipsizeMode::End,
-                                        add_css_class: "binder-project-title",
-                                    },
-
-                                    gtk::Button {
-                                        #[watch]
-                                        set_visible: model.vault.is_some(),
-                                        set_icon_name: "view-refresh-symbolic",
-                                        add_css_class: "flat",
-                                        add_css_class: "compact-icon-btn",
-                                        set_tooltip_text: Some("Segarkan berkas & indeks SQLite"),
-                                        connect_clicked => AppMsg::ReloadVault,
+                                        add_css_class: "binder-project-sub",
                                     },
                                 },
 
@@ -2081,55 +2847,218 @@ impl SimpleComponent for App {
                                         set_vexpand: true,
                                         add_css_class: "center-canvas",
 
-                                        // State A: Welcome Screen
-                                        adw::StatusPage {
+                                        // State A: Full-Canvas Literary Vault Hub (Welcome Screen)
+                                        gtk::Box {
                                             #[watch]
                                             set_visible: model.center_state() == CenterState::Welcome,
+                                            set_orientation: gtk::Orientation::Vertical,
+                                            set_spacing: 22,
                                             set_vexpand: true,
-                                            set_icon_name: Some("accessories-text-editor-symbolic"),
-                                            #[watch]
-                                            set_title: model.locale.tr("Mulai Menulis di Loom", "Welcome to Loom"),
-                                            #[watch]
-                                            set_description: Some(model.locale.tr(
-                                                "Studio penulisan novel berbasis berkas Markdown lokal.\nBuka folder proyek yang ada atau buat Vault baru.",
-                                                "Local-first Markdown novel & worldbuilding studio.\nOpen an existing project folder or create a new Vault.",
-                                            )),
+                                            set_hexpand: true,
+                                            set_valign: gtk::Align::Center,
+                                            set_halign: gtk::Align::Center,
+                                            set_margin_all: 32,
 
-                                            #[wrap(Some)]
-                                            set_child = &gtk::Box {
+                                            // Hero Identity
+                                            gtk::Box {
                                                 set_orientation: gtk::Orientation::Vertical,
-                                                set_spacing: 10,
+                                                set_spacing: 8,
                                                 set_halign: gtk::Align::Center,
 
-                                                gtk::Box {
-                                                    set_orientation: gtk::Orientation::Horizontal,
-                                                    set_spacing: 10,
-                                                    set_halign: gtk::Align::Center,
+                                                gtk::Image {
+                                                    set_icon_name: Some("accessories-text-editor-symbolic"),
+                                                    set_pixel_size: 44,
+                                                    set_opacity: 0.78,
+                                                    set_margin_bottom: 4,
+                                                },
 
-                                                    gtk::Button {
-                                                        #[watch]
-                                                        set_label: model.locale.tr("Buka Folder Vault…", "Open Vault Folder…"),
-                                                        add_css_class: "suggested-action",
-                                                        add_css_class: "pill",
-                                                        connect_clicked => AppMsg::RequestOpenVaultDialog,
-                                                    },
+                                                gtk::Label {
+                                                    #[watch]
+                                                    set_label: model.locale.tr("Loom Studio", "Loom Studio"),
+                                                    add_css_class: "welcome-title",
+                                                },
 
-                                                    gtk::Button {
-                                                        #[watch]
-                                                        set_label: model.locale.tr("Buat Vault Baru…", "Create New Vault…"),
-                                                        add_css_class: "pill",
-                                                        connect_clicked => AppMsg::RequestInitVaultDialog,
+                                                gtk::Label {
+                                                    #[watch]
+                                                    set_label: model.locale.tr(
+                                                        "Ruang tulis novel & worldbuilding berbasis berkas Markdown lokal",
+                                                        "Local-first Markdown novel writing & worldbuilding studio",
+                                                    ),
+                                                    set_justify: gtk::Justification::Center,
+                                                    add_css_class: "welcome-subtitle",
+                                                },
+                                            },
+
+                                            // Tactile Vault Action Card Hub
+                                            gtk::Box {
+                                                set_orientation: gtk::Orientation::Vertical,
+                                                set_spacing: 4,
+                                                set_width_request: 430,
+                                                add_css_class: "welcome-hub-card",
+
+                                                // Action 1: Open Existing Vault
+                                                gtk::Button {
+                                                    add_css_class: "flat",
+                                                    add_css_class: "welcome-action-row",
+                                                    connect_clicked => AppMsg::RequestOpenVaultDialog,
+
+                                                    #[wrap(Some)]
+                                                    set_child = &gtk::Box {
+                                                        set_orientation: gtk::Orientation::Horizontal,
+                                                        set_spacing: 12,
+
+                                                        gtk::Image {
+                                                            set_icon_name: Some("folder-open-symbolic"),
+                                                            set_pixel_size: 18,
+                                                            set_opacity: 0.78,
+                                                            set_valign: gtk::Align::Center,
+                                                        },
+
+                                                        gtk::Box {
+                                                            set_orientation: gtk::Orientation::Vertical,
+                                                            set_spacing: 2,
+                                                            set_hexpand: true,
+
+                                                            gtk::Label {
+                                                                #[watch]
+                                                                set_label: model.locale.tr("Buka Folder Vault…", "Open Vault Folder…"),
+                                                                set_halign: gtk::Align::Start,
+                                                                add_css_class: "studio-mode-title",
+                                                            },
+                                                            gtk::Label {
+                                                                #[watch]
+                                                                set_label: model.locale.tr(
+                                                                    "Lanjutkan menulis dari direktori berkas .md lokal yang sudah ada",
+                                                                    "Open an existing local Markdown (.md) project folder",
+                                                                ),
+                                                                set_halign: gtk::Align::Start,
+                                                                add_css_class: "studio-mode-sub",
+                                                            },
+                                                        },
+
+                                                        gtk::Label {
+                                                            set_label: "Ctrl+O",
+                                                            set_valign: gtk::Align::Center,
+                                                            add_css_class: "kbd-pill",
+                                                        },
                                                     },
                                                 },
 
+                                                gtk::Separator {
+                                                    set_orientation: gtk::Orientation::Horizontal,
+                                                    set_margin_start: 12,
+                                                    set_margin_end: 12,
+                                                },
+
+                                                // Action 2: Create New Vault
+                                                gtk::Button {
+                                                    add_css_class: "flat",
+                                                    add_css_class: "welcome-action-row",
+                                                    connect_clicked => AppMsg::RequestInitVaultDialog,
+
+                                                    #[wrap(Some)]
+                                                    set_child = &gtk::Box {
+                                                        set_orientation: gtk::Orientation::Horizontal,
+                                                        set_spacing: 12,
+
+                                                        gtk::Image {
+                                                            set_icon_name: Some("folder-new-symbolic"),
+                                                            set_pixel_size: 18,
+                                                            set_opacity: 0.78,
+                                                            set_valign: gtk::Align::Center,
+                                                        },
+
+                                                        gtk::Box {
+                                                            set_orientation: gtk::Orientation::Vertical,
+                                                            set_spacing: 2,
+                                                            set_hexpand: true,
+
+                                                            gtk::Label {
+                                                                #[watch]
+                                                                set_label: model.locale.tr("Buat Vault Proyek Baru…", "Create New Project Vault…"),
+                                                                set_halign: gtk::Align::Start,
+                                                                add_css_class: "studio-mode-title",
+                                                            },
+                                                            gtk::Label {
+                                                                #[watch]
+                                                                set_label: model.locale.tr(
+                                                                    "Siapkan struktur folder Manuscript/ & Worldbuilding/ baru",
+                                                                    "Initialize a fresh Manuscript/ & Worldbuilding/ directory",
+                                                                ),
+                                                                set_halign: gtk::Align::Start,
+                                                                add_css_class: "studio-mode-sub",
+                                                            },
+                                                        },
+
+                                                        gtk::Image {
+                                                            set_icon_name: Some("go-next-symbolic"),
+                                                            set_pixel_size: 14,
+                                                            set_opacity: 0.45,
+                                                            set_valign: gtk::Align::Center,
+                                                        },
+                                                    },
+                                                },
+
+                                                gtk::Separator {
+                                                    #[watch]
+                                                    set_visible: model.sample_vault_path.is_some(),
+                                                    set_orientation: gtk::Orientation::Horizontal,
+                                                    set_margin_start: 12,
+                                                    set_margin_end: 12,
+                                                },
+
+                                                // Action 3: Explore Sample Novel
                                                 gtk::Button {
                                                     #[watch]
                                                     set_visible: model.sample_vault_path.is_some(),
-                                                    #[watch]
-                                                    set_label: model.locale.tr("Buka Contoh Novel (Lautan Kabut Utara)", "Open Sample Novel"),
                                                     add_css_class: "flat",
-                                                    set_halign: gtk::Align::Center,
+                                                    add_css_class: "welcome-action-row",
                                                     connect_clicked => AppMsg::OpenSampleVault,
+
+                                                    #[wrap(Some)]
+                                                    set_child = &gtk::Box {
+                                                        set_orientation: gtk::Orientation::Horizontal,
+                                                        set_spacing: 12,
+
+                                                        gtk::Image {
+                                                            set_icon_name: Some("accessories-dictionary-symbolic"),
+                                                            set_pixel_size: 18,
+                                                            set_opacity: 0.78,
+                                                            set_valign: gtk::Align::Center,
+                                                        },
+
+                                                        gtk::Box {
+                                                            set_orientation: gtk::Orientation::Vertical,
+                                                            set_spacing: 2,
+                                                            set_hexpand: true,
+
+                                                            gtk::Label {
+                                                                #[watch]
+                                                                set_label: model.locale.tr(
+                                                                    "Jelajahi Contoh Novel (Lautan Kabut Utara)",
+                                                                    "Explore Sample Novel (Lautan Kabut Utara)",
+                                                                ),
+                                                                set_halign: gtk::Align::Start,
+                                                                add_css_class: "studio-mode-title",
+                                                            },
+                                                            gtk::Label {
+                                                                #[watch]
+                                                                set_label: model.locale.tr(
+                                                                    "Contoh naskah siap pakai lengkap dengan bab, karakter & [[WikiLinks]]",
+                                                                    "Ready-to-explore sample manuscript with chapters, lore & [[WikiLinks]]",
+                                                                ),
+                                                                set_halign: gtk::Align::Start,
+                                                                add_css_class: "studio-mode-sub",
+                                                            },
+                                                        },
+
+                                                        gtk::Image {
+                                                            set_icon_name: Some("go-next-symbolic"),
+                                                            set_pixel_size: 14,
+                                                            set_opacity: 0.45,
+                                                            set_valign: gtk::Align::Center,
+                                                        },
+                                                    },
                                                 },
                                             },
                                         },
@@ -2247,7 +3176,7 @@ impl SimpleComponent for App {
                                 #[wrap(Some)]
                                 set_end_child = &gtk::Box {
                                     #[watch]
-                                    set_visible: model.show_inspector,
+                                    set_visible: model.show_inspector && model.vault.is_some(),
                                     set_orientation: gtk::Orientation::Vertical,
                                     set_width_request: 280,
                                     add_css_class: "inspector-sidebar",
@@ -2904,28 +3833,16 @@ impl SimpleComponent for App {
 
         let new_scene_popover = {
             let tx = sender.input_sender().clone();
-            build_create_popover(
-                "Folder Bab (mis. Bab-01)",
-                "Bab-01",
-                "Judul adegan baru...",
-                "Buat Adegan",
-                move |chapter, title| {
-                    let _ = tx.send(AppMsg::CreateScene { chapter, title });
-                },
-            )
+            build_scene_popover(move |chapter, title| {
+                let _ = tx.send(AppMsg::CreateScene { chapter, title });
+            })
         };
 
         let new_lore_popover = {
             let tx = sender.input_sender().clone();
-            build_create_popover(
-                "Kategori (Characters / Locations / Lore)",
-                "Characters",
-                "Nama karakter / lokasi...",
-                "Buat Catatan",
-                move |category, title| {
-                    let _ = tx.send(AppMsg::CreateLoreNote { category, title });
-                },
-            )
+            build_lore_popover(move |category, title| {
+                let _ = tx.send(AppMsg::CreateLoreNote { category, title });
+            })
         };
 
         let snapshot_popover = build_snapshot_popover(&sender);
@@ -3957,6 +4874,79 @@ impl SimpleComponent for App {
                 if let Some(vault) = &self.vault {
                     show_compiler_dialog(&self.main_window, vault, self.locale, &sender);
                 }
+            }
+
+            AppMsg::OpenProjectSettingsDialog => {
+                self.flush_all_pending_saves(&sender);
+                if let Some(vault) = &self.vault {
+                    show_project_settings_dialog(&self.main_window, vault, self.locale, &sender);
+                }
+            }
+
+            AppMsg::SaveProjectSettings {
+                title,
+                subtitle,
+                author,
+                language,
+                daily_words,
+                manuscript_words,
+            } => {
+                if let Some(vault) = &mut self.vault {
+                    vault.config.book.title = title;
+                    vault.config.book.subtitle = subtitle;
+                    vault.config.book.author = author;
+                    vault.config.book.language = language;
+                    vault.config.targets.daily_words = daily_words.max(1);
+                    vault.config.targets.manuscript_words = manuscript_words.max(1);
+                    match vault.config.save(&vault.root) {
+                        Ok(()) => {
+                            let msg = self.locale.tr(
+                                "Pengaturan proyek & metadata buku disimpan",
+                                "Project settings & book metadata saved",
+                            );
+                            self.notify_toast(msg);
+                        }
+                        Err(err) => {
+                            self.notify_toast(&format!("Gagal menyimpan pengaturan: {err}"));
+                        }
+                    }
+                }
+            }
+
+            AppMsg::CloseVault => {
+                self.flush_all_pending_saves(&sender);
+                self.watcher = None;
+                self.vault = None;
+                self.attach_vault_index_to_editors();
+                self.scrivenings.clear();
+                self.scrivenings_chapter = None;
+                self.scrivenings_dirty.clear();
+                self.show_corkboard = false;
+                self.corkboard_filter = None;
+                self.show_split_view = false;
+                self.split_file = None;
+                self.split_title.clear();
+                self.split_dirty = false;
+                self.active_file = None;
+                self.active_title.clear();
+                self.active_group.clear();
+                self.active_rel_path.clear();
+                self.active_section = None;
+                self.active_status = None;
+                self.active_pov = None;
+                self.active_synopsis = None;
+                self.active_notes = None;
+                self.active_tags_line.clear();
+                self.active_stats = TextStats::default();
+                self.backlink_count = 0;
+                self.snapshot_count = 0;
+                self.trash_count = 0;
+                self.is_dirty = false;
+                self.manuscript_items.guard().clear();
+                self.worldbuilding_items.guard().clear();
+                self.backlinks_items.guard().clear();
+                self.snapshots_items.guard().clear();
+                self.trash_items.guard().clear();
             }
 
             AppMsg::RunCompileExport {

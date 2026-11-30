@@ -1305,78 +1305,6 @@ fn popdown_parent_popover(widget: &impl IsA<gtk::Widget>) {
     }
 }
 
-fn build_scene_popover<F>(on_submit: F) -> gtk::Popover
-where
-    F: Fn(String, String) + 'static,
-{
-    let popover = gtk::Popover::new();
-    let container = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    container.set_margin_top(12);
-    container.set_margin_bottom(12);
-    container.set_margin_start(12);
-    container.set_margin_end(12);
-    container.set_width_request(264);
-
-    let header = gtk::Label::new(Some("ADEGAN NASKAH BARU"));
-    header.set_halign(gtk::Align::Start);
-    header.add_css_class("section-heading");
-    container.append(&header);
-
-    let group_lbl = gtk::Label::new(Some("Folder Bab"));
-    group_lbl.set_halign(gtk::Align::Start);
-    group_lbl.add_css_class("frontmatter-prop-key");
-    container.append(&group_lbl);
-
-    let group_entry = gtk::Entry::new();
-    group_entry.set_placeholder_text(Some("Mis. Bab-01 atau Bab-02"));
-    group_entry.set_text("Bab-01");
-    container.append(&group_entry);
-
-    let title_lbl = gtk::Label::new(Some("Judul Adegan"));
-    title_lbl.set_halign(gtk::Align::Start);
-    title_lbl.add_css_class("frontmatter-prop-key");
-    container.append(&title_lbl);
-
-    let title_entry = gtk::Entry::new();
-    title_entry.set_placeholder_text(Some("Mis. Pertemuan di Dermaga"));
-    container.append(&title_entry);
-
-    let create_btn = gtk::Button::with_label("Buat Adegan");
-    create_btn.add_css_class("suggested-action");
-    create_btn.set_margin_top(2);
-
-    let on_submit = std::rc::Rc::new(on_submit);
-
-    {
-        let popover_weak = popover.downgrade();
-        let group_entry = group_entry.clone();
-        let title_entry = title_entry.clone();
-        let on_submit = on_submit.clone();
-        create_btn.connect_clicked(move |_| {
-            let title = title_entry.text().to_string();
-            if !title.trim().is_empty() {
-                let group = group_entry.text().to_string();
-                on_submit(group, title);
-                title_entry.set_text("");
-                if let Some(pop) = popover_weak.upgrade() {
-                    pop.popdown();
-                }
-            }
-        });
-    }
-
-    {
-        let create_btn = create_btn.clone();
-        title_entry.connect_activate(move |_| {
-            create_btn.emit_clicked();
-        });
-    }
-
-    container.append(&create_btn);
-    popover.set_child(Some(&container));
-    popover
-}
-
 fn build_lore_popover<F>(on_submit: F) -> gtk::Popover
 where
     F: Fn(String, String) + 'static,
@@ -2748,15 +2676,6 @@ impl SimpleComponent for App {
                                                 set_sensitive: model.vault.is_some(),
                                                 set_popover: Some(&new_chapter_popover),
                                             },
-                                            gtk::MenuButton {
-                                                set_icon_name: "list-add-symbolic",
-                                                add_css_class: "flat",
-                                                add_css_class: "compact-icon-btn",
-                                                set_tooltip_text: Some("Tambah adegan baru"),
-                                                #[watch]
-                                                set_sensitive: model.vault.is_some(),
-                                                set_popover: Some(&new_scene_popover),
-                                            },
                                         },
 
                                         #[local_ref]
@@ -3885,13 +3804,6 @@ impl SimpleComponent for App {
             pop
         };
 
-        let new_scene_popover = {
-            let tx = sender.input_sender().clone();
-            build_scene_popover(move |chapter, title| {
-                let _ = tx.send(AppMsg::CreateScene { chapter, title });
-            })
-        };
-
         let new_lore_popover = {
             let tx = sender.input_sender().clone();
             build_lore_popover(move |category, title| {
@@ -4520,8 +4432,27 @@ impl SimpleComponent for App {
                 content.set_margin_end(16);
                 let entry = gtk::Entry::new();
                 entry.set_placeholder_text(Some("Judul adegan"));
-                let button = gtk::Button::with_label("Buat Adegan");
+                let button = gtk::Button::with_label(self.locale.tr("Buat Adegan", "Create Scene"));
                 button.add_css_class("suggested-action");
+                let cancel = gtk::Button::with_label(self.locale.tr("Batal", "Cancel"));
+                let dialog_weak = dialog.downgrade();
+                cancel.connect_clicked(move |_| {
+                    if let Some(dialog) = dialog_weak.upgrade() {
+                        dialog.close();
+                    }
+                });
+                let keys = gtk::EventControllerKey::new();
+                let dialog_weak = dialog.downgrade();
+                keys.connect_key_pressed(move |_, key, _, _| {
+                    if key == gtk::gdk::Key::Escape {
+                        if let Some(dialog) = dialog_weak.upgrade() {
+                            dialog.close();
+                        }
+                        return glib::Propagation::Stop;
+                    }
+                    glib::Propagation::Proceed
+                });
+                dialog.add_controller(keys);
                 let tx = sender.input_sender().clone();
                 let entry_clone = entry.clone();
                 let dialog_weak = dialog.downgrade();
@@ -4534,7 +4465,11 @@ impl SimpleComponent for App {
                 let button_clone = button.clone();
                 entry.connect_activate(move |_| button_clone.emit_clicked());
                 content.append(&entry);
-                content.append(&button);
+                let actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+                actions.set_halign(gtk::Align::End);
+                actions.append(&cancel);
+                actions.append(&button);
+                content.append(&actions);
                 dialog.set_child(Some(&content));
                 dialog.present();
             }

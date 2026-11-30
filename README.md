@@ -122,7 +122,7 @@ Pastikan paket *development headers* untuk **GTK4**, **Libadwaita**, dan **GtkSo
 | `Ctrl + O` | Buka folder *Vault* lokal |
 | `Ctrl + S` | Simpan seluruh perubahan sekarang secara atomik (*auto-save* aktif otomatis setelah 2 detik) |
 | `Ctrl + Shift + S` | Ambil *Snapshot* lokal dari berkas aktif |
-| `Ctrl + Shift + D` / `F11` | *Pure Zen Mode* (sembunyikan TopBar, kedua sidebar, properti & statusbar — tekan `Esc` untuk keluar) |
+| `Ctrl + Shift + D` / `F11` | *Pure Zen Mode* (sembunyikan TopBar, kedua sidebar, properti & floating bar — tekan `Esc` untuk keluar) |
 | `Ctrl + Shift + F` | Toggle *Focus Mode* (redupkan paragraf selain yang aktif) |
 | `Ctrl + Shift + T` | Toggle *Typewriter Scrolling* (kunci baris ketik di tengah layar) |
 | `Ctrl + \` | Tampilkan/sembunyikan panel kiri (*The Binder*) |
@@ -136,3 +136,5 @@ Pastikan paket *development headers* untuk **GTK4**, **Libadwaita**, dan **GtkSo
 
 - **`loom-core`**: MIT License
 - **`loom-app` (GUI)**: GPL-3.0-or-later
+
+Indikator penyimpanan pada floating bar: titik hijau berarti tersimpan; oranye berarti ada perubahan yang belum tersimpan. Arahkan kursor ke titik untuk melihat keterangannya.

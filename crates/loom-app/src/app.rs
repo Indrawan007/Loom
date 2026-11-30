@@ -688,10 +688,10 @@ impl App {
     }
 
     fn save_state_label(&self) -> String {
-        if self.active_file.is_none() && self.scrivenings_chapter.is_none() {
+        if self.active_file.is_none() && self.scrivenings_chapter.is_none() && self.split_file.is_none() {
             String::new()
         } else if self.has_any_dirty() {
-            self.locale.tr("● Menyimpan…", "● Saving…").to_string()
+            self.locale.tr("Ada perubahan yang belum disimpan", "Unsaved changes").to_string()
         } else {
             self.locale.tr("Tersimpan", "Saved").to_string()
         }
@@ -2667,6 +2667,83 @@ impl SimpleComponent for App {
                         set_hexpand: true,
                         set_vexpand: true,
 
+                        // Compact floating status, hidden in Zen Mode.
+                        add_overlay = &gtk::Box {
+                            #[watch]
+                            set_visible: !model.distraction_free && model.vault.is_some(),
+                            set_orientation: gtk::Orientation::Horizontal,
+                            set_spacing: 7,
+                            set_halign: gtk::Align::Start,
+                            set_valign: gtk::Align::End,
+                            set_margin_start: 8,
+                            set_margin_bottom: 8,
+                            add_css_class: "loom-floatingbar",
+
+                            gtk::Label {
+                                #[watch]
+                                set_visible: model.active_file.is_some() || model.scrivenings_chapter.is_some() || model.split_file.is_some(),
+                                set_label: "●",
+                                #[watch]
+                                set_tooltip_text: Some(&model.save_state_label()),
+                                add_css_class: "save-indicator",
+                                #[watch]
+                                set_class_active: ("save-indicator-dirty", model.has_any_dirty()),
+                                #[watch]
+                                set_class_active: ("save-indicator-saved", !model.has_any_dirty()),
+                            },
+
+                            gtk::Label {
+                                #[watch]
+                                set_visible: !model.live_preview,
+                                set_label: "Source",
+                                add_css_class: "statusbar-pill",
+                            },
+
+                            gtk::Label {
+                                #[watch]
+                                set_visible: model.focus_mode,
+                                #[watch]
+                                set_label: model.locale.tr("Fokus", "Focus"),
+                                add_css_class: "statusbar-pill",
+                            },
+
+                            gtk::Label {
+                                #[watch]
+                                set_visible: model.typewriter_mode,
+                                set_label: "Typewriter",
+                                add_css_class: "statusbar-pill",
+                            },
+
+                            gtk::Label {
+                                #[watch]
+                                set_visible: model.active_file.is_some(),
+                                #[watch]
+                                set_label: &format!(
+                                    "{} {}  ·  ~{} {}",
+                                    format_count(model.active_stats.words, model.locale),
+                                    model.locale.tr("kata", "words"),
+                                    model.active_stats.reading_minutes,
+                                    model.locale.tr("mnt", "min"),
+                                ),
+                                add_css_class: "statusbar-metric",
+                            },
+
+                            gtk::Label {
+                                #[watch]
+                                set_visible: model.vault.is_some(),
+                                #[watch]
+                                set_label: &format!(
+                                    "{} {}/{}  ·  {} {}",
+                                    model.locale.tr("Hari ini", "Today"),
+                                    format_count(model.daily_progress().words_today, model.locale),
+                                    format_count(model.daily_progress().daily_goal, model.locale),
+                                    model.locale.tr("Naskah", "Book"),
+                                    format_count(model.manuscript_total_words(), model.locale),
+                                ),
+                                add_css_class: "statusbar-metric",
+                            },
+                        },
+
                         #[wrap(Some)]
                         set_child = &gtk::Box {
                             set_orientation: gtk::Orientation::Vertical,
@@ -2744,7 +2821,8 @@ impl SimpleComponent for App {
                                         set_orientation: gtk::Orientation::Vertical,
                                         set_spacing: 6,
                                         set_margin_top: 4,
-                                        set_margin_bottom: 18,
+                                        // Leave room for the floating bar above the last row.
+                                        set_margin_bottom: 46,
                                         set_margin_start: 10,
                                         set_margin_end: 10,
 
@@ -2818,7 +2896,8 @@ impl SimpleComponent for App {
                                     set_visible: model.trash_count > 0,
                                     set_orientation: gtk::Orientation::Horizontal,
                                     set_margin_top: 4,
-                                    set_margin_bottom: 8,
+                                    // Keep Trash accessible above the floating bar.
+                                    set_margin_bottom: 40,
                                     set_margin_start: 10,
                                     set_margin_end: 10,
 
@@ -3624,76 +3703,6 @@ impl SimpleComponent for App {
                             },
                         },
 
-                        // === Whisper-Quiet Literary Footer Status Bar (Hidden in Zen Mode) ===
-                        gtk::Box {
-                            #[watch]
-                            set_visible: !model.distraction_free && model.vault.is_some(),
-                            set_orientation: gtk::Orientation::Horizontal,
-                            set_spacing: 10,
-                            add_css_class: "loom-statusbar",
-
-                            gtk::Label {
-                                #[watch]
-                                set_label: &model.save_state_label(),
-                                set_halign: gtk::Align::Start,
-                                add_css_class: "statusbar-metric",
-                            },
-
-                            gtk::Label {
-                                #[watch]
-                                set_visible: !model.live_preview,
-                                set_label: "Source",
-                                add_css_class: "statusbar-pill",
-                            },
-
-                            gtk::Label {
-                                #[watch]
-                                set_visible: model.focus_mode,
-                                #[watch]
-                                set_label: model.locale.tr("Fokus", "Focus"),
-                                add_css_class: "statusbar-pill",
-                            },
-
-                            gtk::Label {
-                                #[watch]
-                                set_visible: model.typewriter_mode,
-                                set_label: "Typewriter",
-                                add_css_class: "statusbar-pill",
-                            },
-
-                            gtk::Label {
-                                set_hexpand: true,
-                            },
-
-                            gtk::Label {
-                                #[watch]
-                                set_visible: model.active_file.is_some(),
-                                #[watch]
-                                set_label: &format!(
-                                    "{} {}  ·  ~{} {}",
-                                    format_count(model.active_stats.words, model.locale),
-                                    model.locale.tr("kata", "words"),
-                                    model.active_stats.reading_minutes,
-                                    model.locale.tr("mnt", "min"),
-                                ),
-                                add_css_class: "statusbar-metric",
-                            },
-
-                            gtk::Label {
-                                #[watch]
-                                set_visible: model.vault.is_some(),
-                                #[watch]
-                                set_label: &format!(
-                                    "{} {}/{}  ·  {} {}",
-                                    model.locale.tr("Hari ini", "Today"),
-                                    format_count(model.daily_progress().words_today, model.locale),
-                                    format_count(model.daily_progress().daily_goal, model.locale),
-                                    model.locale.tr("Naskah", "Book"),
-                                    format_count(model.manuscript_total_words(), model.locale),
-                                ),
-                                add_css_class: "statusbar-metric",
-                            },
-                        },
                         },
                     },
                 },

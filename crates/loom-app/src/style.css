@@ -533,12 +533,27 @@ textview.inspector-editor-box text {
     color: @error_color;
 }
 
-/* 8. Whisper-Quiet Literary Status Bar */
-.loom-statusbar {
-    border-top: 1px solid alpha(@borders, 0.32);
-    background-color: @view_bg_color;
-    padding: 4px 18px;
-    font-size: 11.5px;
+/* 8. Compact floating status, independent of the workspace layout. */
+.loom-floatingbar {
+    background-color: @popover_bg_color;
+    border: 1px solid alpha(@borders, 0.55);
+    border-radius: 9px;
+    padding: 4px 9px;
+    font-size: 11px;
+    box-shadow: 0 2px 8px alpha(black, 0.12);
+}
+
+.save-indicator {
+    font-size: 12px;
+    opacity: 1;
+}
+
+.save-indicator-saved {
+    color: #2e9c62;
+}
+
+.save-indicator-dirty {
+    color: #d8841c;
 }
 
 .statusbar-metric {
@@ -558,7 +573,7 @@ textview.inspector-editor-box text {
 /* 9. Sepia / Warm Literary Paper Theme */
 window.theme-sepia,
 window.theme-sepia .center-canvas,
-window.theme-sepia .loom-statusbar,
+window.theme-sepia .loom-floatingbar,
 window.theme-sepia .split-view-pane,
 window.theme-sepia .loom-editor-view,
 window.theme-sepia textview.loom-editor-view text {

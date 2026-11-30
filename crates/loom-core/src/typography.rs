@@ -222,7 +222,6 @@ mod tests {
         let fm = "---\ntitle: \"Kapal--\"";
         assert_eq!(evaluate_smart_typography(fm, fm.len(), "\""), None);
 
-        let code = "Gunakan perintah `--help`";
         // Inside inline backtick before closing backtick:
         let open_code = "Gunakan `--";
         assert_eq!(

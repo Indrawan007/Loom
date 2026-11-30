@@ -637,6 +637,7 @@ fn apply_parsed_metadata(entry: &mut VaultEntry, raw_content: &str) {
     let stats = TextStats::compute(raw_content);
 
     if let Some(fm) = parsed.frontmatter {
+        let extra_properties = fm.extra_display_pairs();
         entry.id = fm.id.clone().filter(|s| !s.trim().is_empty());
         entry.display_title = fm
             .title
@@ -649,7 +650,7 @@ fn apply_parsed_metadata(entry: &mut VaultEntry, raw_content: &str) {
         entry.pov = fm.pov.filter(|s| !s.trim().is_empty());
         entry.synopsis = fm.synopsis.filter(|s| !s.trim().is_empty());
         entry.notes = fm.notes.filter(|s| !s.trim().is_empty());
-        entry.extra_properties = fm.extra_display_pairs();
+        entry.extra_properties = extra_properties;
     } else {
         entry.id = None;
         entry.display_title = fallback_title;

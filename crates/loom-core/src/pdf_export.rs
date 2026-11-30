@@ -4,7 +4,7 @@ use std::path::Path;
 use std::process::Command;
 
 use crate::compiler::{
-    chapter_heading_label, CompileOptions, CompilePreset, CompiledBlock, CompiledBook, InlineRun,
+    chapter_heading_label, CompilePreset, CompiledBlock, CompiledBook, InlineRun,
 };
 use crate::error::{LoomError, Result};
 use crate::storage::write_atomic;
@@ -110,7 +110,7 @@ pub(crate) fn write_binary_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     })
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum FontSlot {
     Regular,
     Bold,

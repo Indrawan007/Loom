@@ -529,7 +529,6 @@ fn extract_clean_excerpt(raw_markdown: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use crate::storage::write_atomic;
     use crate::vault::Vault;
 

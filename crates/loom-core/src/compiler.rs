@@ -210,7 +210,8 @@ pub fn compile_vault(vault: &Vault, options: &CompileOptions) -> Result<Compiled
         } else {
             chapters.push(CompiledChapter {
                 raw_group: entry.group.clone(),
-                title: humanize_chapter_folder(&entry.group),
+                title: vault.config.binder.chapter_titles.get(&entry.group)
+                    .cloned().unwrap_or_else(|| humanize_chapter_folder(&entry.group)),
                 words: scene.words,
                 scenes: vec![scene],
             });

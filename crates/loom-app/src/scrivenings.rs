@@ -7,7 +7,6 @@ use relm4::ComponentSender;
 
 use crate::app::{App, AppMsg};
 use crate::editor::{EditorPrefs, MarkdownEditor, WikiLinkNavAction};
-use crate::i18n::humanize_group_name;
 
 pub struct ScriveningsSceneSlot {
     pub path: PathBuf,
@@ -58,6 +57,7 @@ impl ScriveningsChapterView {
     pub fn load_chapter(
         &mut self,
         chapter_name: &str,
+        chapter_display: &str,
         scenes: &[&VaultEntry],
         prefs: EditorPrefs,
         vault_index: Option<VaultIndex>,
@@ -65,7 +65,6 @@ impl ScriveningsChapterView {
     ) {
         self.clear();
         self.chapter_name = chapter_name.to_string();
-        let chapter_display = humanize_group_name(chapter_name);
 
         let banner = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         banner.add_css_class("scrivenings-banner");
@@ -75,7 +74,7 @@ impl ScriveningsChapterView {
         let title_col = gtk::Box::new(gtk::Orientation::Vertical, 2);
         title_col.set_hexpand(true);
 
-        let heading = gtk::Label::new(Some(&chapter_display));
+        let heading = gtk::Label::new(Some(chapter_display));
         heading.set_halign(gtk::Align::Start);
         heading.add_css_class("scrivenings-chapter-title");
         title_col.append(&heading);

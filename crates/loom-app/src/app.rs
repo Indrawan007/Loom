@@ -109,6 +109,8 @@ pub enum AppMsg {
     CreateScene { chapter: String, title: String },
     CreateChapter(String),
     RequestSceneInChapter(String),
+    RequestRenameChapter,
+    RenameChapter { chapter: String, title: String },
     /// Creates a new Worldbuilding `.md` note inside `Worldbuilding/<category>/`.
     CreateLoreNote { category: String, title: String },
     /// Resolves or creates a `[[WikiLink]]` target on `Ctrl+Click` / `Ctrl+Shift+Click`.
@@ -642,10 +644,15 @@ impl App {
         self.is_dirty || self.split_dirty || !self.scrivenings_dirty.is_empty()
     }
 
+    fn chapter_display(&self, group: &str) -> String {
+        self.vault.as_ref().and_then(|v| v.config.binder.chapter_titles.get(group))
+            .cloned().unwrap_or_else(|| humanize_group_name(group))
+    }
+
     fn topbar_breadcrumb(&self) -> String {
         if self.show_corkboard {
             match &self.corkboard_filter {
-                Some(ch) => format!("Corkboard  ·  {}", humanize_group_name(ch)),
+                Some(ch) => format!("Corkboard  ·  {}", self.chapter_display(ch)),
                 None => "Corkboard".to_string(),
             }
         } else if let Some(chapter) = &self.scrivenings_chapter {
@@ -656,7 +663,7 @@ impl App {
             };
             format!(
                 "{dirty_mark}{}  ·  Scrivenings",
-                humanize_group_name(chapter)
+                self.chapter_display(chapter)
             )
         } else if !self.active_title.is_empty() && self.active_file.is_some() {
             let dirty_mark = if self.is_dirty { "● " } else { "" };
@@ -665,7 +672,7 @@ impl App {
             } else {
                 format!(
                     "{dirty_mark}{}  ›  {}",
-                    humanize_group_name(&self.active_group),
+                    self.chapter_display(&self.active_group),
                     self.active_title
                 )
             }
@@ -850,6 +857,8 @@ impl App {
                         path: entry.path.clone(),
                         title: entry.display_title.clone(),
                         group: entry.group.clone(),
+                        group_display: vault.config.binder.chapter_titles.get(&entry.group)
+                            .cloned().unwrap_or_else(|| humanize_group_name(&entry.group)),
                         show_group_header,
                         is_manuscript: true,
                         words: entry.stats.words,
@@ -864,6 +873,7 @@ impl App {
                         path: entry.path.clone(),
                         title: entry.display_title.clone(),
                         group: entry.group.clone(),
+                        group_display: humanize_group_name(&entry.group),
                         show_group_header,
                         is_manuscript: false,
                         words: entry.stats.words,
@@ -917,7 +927,7 @@ impl App {
             title_lbl.set_hexpand(true);
             title_lbl.set_halign(gtk::Align::Start);
             title_lbl.set_ellipsize(gtk::pango::EllipsizeMode::End);
-            let grp_lbl = gtk::Label::new(Some(&humanize_group_name(&entry.group)));
+            let grp_lbl = gtk::Label::new(Some(&self.chapter_display(&entry.group)));
             grp_lbl.add_css_class("word-pill");
             row.append(&icon);
             row.append(&title_lbl);
@@ -3206,7 +3216,7 @@ impl SimpleComponent for App {
                                                         #[watch]
                                                         set_visible: !model.active_group.is_empty(),
                                                         #[watch]
-                                                        set_label: &humanize_group_name(&model.active_group),
+                                                        set_label: &model.chapter_display(&model.active_group),
                                                         #[watch]
                                                         set_tooltip_text: Some(&model.active_rel_path),
                                                         set_halign: gtk::Align::Start,
@@ -4239,8 +4249,10 @@ impl SimpleComponent for App {
                         return;
                     }
                     let first = scenes[0].path.clone();
+                    let chapter_display = self.chapter_display(&chapter_group);
                     self.scrivenings.load_chapter(
                         &chapter_group,
+                        &chapter_display,
                         &scenes,
                         prefs,
                         Some(vault.index.clone()),
@@ -4418,9 +4430,86 @@ impl SimpleComponent for App {
                     .populate_results(self.vault.as_ref(), &query, &sender);
             }
 
+            AppMsg::RequestRenameChapter => {
+                let chapter = self.scrivenings_chapter.clone().or_else(|| {
+                    let vault = self.vault.as_ref()?;
+                    let entry = vault.entry_by_path(self.active_file.as_deref()?)?;
+                    (entry.section == VaultSection::Manuscript).then(|| entry.group.clone())
+                });
+                let Some(chapter) = chapter else {
+                    self.notify_toast(self.locale.tr("Buka bab atau adegan untuk mengganti nama bab", "Open a chapter or scene to rename the chapter"));
+                    return;
+                };
+                let dialog = gtk::Window::builder()
+                    .title(self.locale.tr("Ganti Nama Bab", "Rename Chapter"))
+                    .transient_for(&self.main_window).modal(true).default_width(360).build();
+                let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
+                content.set_margin_top(16);
+                content.set_margin_bottom(16);
+                content.set_margin_start(16);
+                content.set_margin_end(16);
+                let entry = gtk::Entry::new();
+                entry.set_text(&self.chapter_display(&chapter));
+                entry.select_region(0, -1);
+                let save = gtk::Button::with_label(self.locale.tr("Simpan", "Save"));
+                save.add_css_class("suggested-action");
+                let cancel = gtk::Button::with_label(self.locale.tr("Batal", "Cancel"));
+                let dialog_weak = dialog.downgrade();
+                cancel.connect_clicked(move |_| {
+                    if let Some(dialog) = dialog_weak.upgrade() { dialog.close(); }
+                });
+                let keys = gtk::EventControllerKey::new();
+                let dialog_weak = dialog.downgrade();
+                keys.connect_key_pressed(move |_, key, _, _| {
+                    if key == gtk::gdk::Key::Escape {
+                        if let Some(dialog) = dialog_weak.upgrade() { dialog.close(); }
+                        return glib::Propagation::Stop;
+                    }
+                    glib::Propagation::Proceed
+                });
+                dialog.add_controller(keys);
+                let tx = sender.input_sender().clone();
+                let entry_clone = entry.clone();
+                let dialog_weak = dialog.downgrade();
+                save.connect_clicked(move |_| {
+                    let title = entry_clone.text().to_string();
+                    if title.trim().is_empty() { return; }
+                    let _ = tx.send(AppMsg::RenameChapter { chapter: chapter.clone(), title });
+                    if let Some(dialog) = dialog_weak.upgrade() { dialog.close(); }
+                });
+                let save_clone = save.clone();
+                entry.connect_activate(move |_| save_clone.emit_clicked());
+                content.append(&entry);
+                let actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+                actions.set_halign(gtk::Align::End);
+                actions.append(&cancel);
+                actions.append(&save);
+                content.append(&actions);
+                dialog.set_child(Some(&content));
+                dialog.present();
+                entry.grab_focus();
+            }
+
+            AppMsg::RenameChapter { chapter, title } => {
+                if !self.flush_all_pending_saves(&sender) { return; }
+                self.mark_internal_write();
+                let Some(vault) = &mut self.vault else { return; };
+                match vault.rename_chapter(&chapter, &title) {
+                    Ok(()) => {
+                        self.rebuild_binder_lists(&sender);
+                        self.refresh_corkboard_if_open(&sender);
+                        if self.scrivenings_chapter.as_deref() == Some(chapter.as_str()) {
+                            sender.input(AppMsg::OpenChapterScrivenings(chapter));
+                        }
+                        self.notify_toast(self.locale.tr("Nama bab diperbarui", "Chapter renamed"));
+                    }
+                    Err(err) => self.notify_toast(&format!("Gagal mengganti nama bab: {err}")),
+                }
+            }
+
             AppMsg::RequestSceneInChapter(chapter) => {
                 let dialog = gtk::Window::builder()
-                    .title(format!("Tambah adegan · {}", humanize_group_name(&chapter)))
+                    .title(format!("Tambah adegan · {}", self.chapter_display(&chapter)))
                     .transient_for(&self.main_window)
                     .modal(true)
                     .default_width(320)

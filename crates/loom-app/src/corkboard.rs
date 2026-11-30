@@ -159,7 +159,7 @@ impl CorkboardView {
         let mut display_labels: Vec<String> = Vec::with_capacity(chapters.len() + 1);
         display_labels.push(all_label);
         for ch in &chapters {
-            display_labels.push(humanize_group_name(ch));
+            display_labels.push(vault.config.binder.chapter_titles.get(ch).cloned().unwrap_or_else(|| humanize_group_name(ch)));
         }
         let label_refs: Vec<&str> = display_labels.iter().map(String::as_str).collect();
 
@@ -193,7 +193,9 @@ impl CorkboardView {
 
         for (idx, entry) in scenes.iter().enumerate() {
             let is_current = active_file == Some(&entry.path);
-            let card = build_index_card(idx + 1, entry, is_current, locale, sender);
+            let chapter_title = vault.config.binder.chapter_titles.get(&entry.group)
+                .cloned().unwrap_or_else(|| humanize_group_name(&entry.group));
+            let card = build_index_card(idx + 1, entry, &chapter_title, is_current, locale, sender);
             self.flow_box.append(&card);
         }
     }
@@ -202,6 +204,7 @@ impl CorkboardView {
 fn build_index_card(
     index_1based: usize,
     entry: &loom_core::VaultEntry,
+    chapter_title: &str,
     is_current: bool,
     locale: UiLocale,
     sender: &ComponentSender<App>,
@@ -233,7 +236,7 @@ fn build_index_card(
     )));
     top_row.append(&drag_lbl);
 
-    let chap_lbl = gtk::Label::new(Some(&humanize_group_name(&entry.group)));
+    let chap_lbl = gtk::Label::new(Some(chapter_title));
     chap_lbl.set_ellipsize(pango::EllipsizeMode::End);
     chap_lbl.set_hexpand(true);
     chap_lbl.set_halign(gtk::Align::Start);

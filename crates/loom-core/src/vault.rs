@@ -184,6 +184,22 @@ impl Vault {
         Ok(())
     }
 
+    /// Persists a chapter's display title without changing its folder or scene paths.
+    pub fn rename_chapter(&mut self, chapter: &str, title: &str) -> Result<()> {
+        let title = title.trim();
+        if title.is_empty() {
+            return Err(LoomError::EmptyFileName);
+        }
+        if !self.manuscript_chapters().iter().any(|group| group == chapter) {
+            return Err(LoomError::InvalidVaultPath(self.root.join("Manuscript").join(chapter)));
+        }
+        let mut config = self.config.clone();
+        config.binder.chapter_titles.insert(chapter.to_string(), title.to_string());
+        config.save(&self.root)?;
+        self.config = config;
+        Ok(())
+    }
+
     /// Creates a chapter at the end of the manuscript, with an initial editable scene.
     pub fn create_chapter(&mut self, title: &str) -> Result<PathBuf> {
         let title = title.trim();
@@ -814,6 +830,24 @@ fn unique_markdown_path(folder: &Path, stem: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn renamed_chapter_persists_without_moving_scenes() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut vault = Vault::init_new(dir.path(), "Test").expect("init");
+        let chapters = vault.manuscript_chapters();
+        let chapter = &chapters[0];
+        let paths: Vec<_> = vault.scenes_in_chapter(chapter).iter().map(|e| e.path.clone()).collect();
+        assert!(vault.rename_chapter(chapter, "  ").is_err());
+        assert!(vault.rename_chapter("missing", "Name").is_err());
+        vault.rename_chapter(chapter, "  Ombak Pertama  ").expect("rename");
+        let reopened = Vault::open(dir.path()).expect("reopen");
+        assert_eq!(reopened.config.binder.chapter_titles.get(chapter).map(String::as_str), Some("Ombak Pertama"));
+        assert_eq!(reopened.manuscript_chapters(), chapters);
+        assert_eq!(reopened.scenes_in_chapter(chapter).iter().map(|e| e.path.clone()).collect::<Vec<_>>(), paths);
+        let compiled = crate::compiler::compile_vault(&reopened, &crate::compiler::CompileOptions::from_vault(&reopened)).expect("compile");
+        assert_eq!(compiled.chapters[0].title, "Ombak Pertama");
+    }
 
     #[test]
     fn new_chapters_and_scenes_append_and_survive_reload() {

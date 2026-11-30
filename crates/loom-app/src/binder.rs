@@ -6,13 +6,13 @@ use relm4::gtk::gdk;
 use relm4::gtk::prelude::*;
 use relm4::{gtk, RelmWidgetExt};
 
-use crate::i18n::humanize_group_name;
 
 #[derive(Debug, Clone)]
 pub struct BinderItemInit {
     pub path: PathBuf,
     pub title: String,
     pub group: String,
+    pub group_display: String,
     pub show_group_header: bool,
     pub is_manuscript: bool,
     pub words: usize,
@@ -84,7 +84,7 @@ impl FactoryComponent for BinderItem {
                     add_css_class: "flat",
                     add_css_class: "chapter-header-btn",
                     set_hexpand: true,
-                    set_tooltip_text: Some("Buka seluruh bab dalam mode baca-tulis utuh (Scrivenings)"),
+                    set_tooltip_text: Some("Buka bab dalam Scrivenings · F2 untuk mengganti nama"),
                     connect_clicked => BinderItemMsg::ChapterHeaderClicked,
 
                     gtk::Box {
@@ -241,7 +241,7 @@ impl FactoryComponent for BinderItem {
     }
 
     fn init_model(init: Self::Init, _index: &DynamicIndex, _sender: FactorySender<Self>) -> Self {
-        let group_display = humanize_group_name(&init.group);
+        let group_display = init.group_display;
         Self {
             path: init.path,
             title: init.title,

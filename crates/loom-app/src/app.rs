@@ -4507,31 +4507,35 @@ impl SimpleComponent for App {
             }
 
             AppMsg::RequestSceneInChapter(chapter) => {
-                let dialog = gtk::Dialog::builder()
+                let dialog = gtk::Window::builder()
                     .title(format!("Tambah adegan · {}", humanize_group_name(&chapter)))
                     .transient_for(&self.main_window)
                     .modal(true)
+                    .default_width(320)
                     .build();
-                dialog.add_button("Batal", gtk::ResponseType::Cancel);
-                dialog.add_button("Buat Adegan", gtk::ResponseType::Accept);
-                dialog.set_default_response(gtk::ResponseType::Accept);
+                let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
+                content.set_margin_top(16);
+                content.set_margin_bottom(16);
+                content.set_margin_start(16);
+                content.set_margin_end(16);
                 let entry = gtk::Entry::new();
                 entry.set_placeholder_text(Some("Judul adegan"));
-                entry.set_activates_default(true);
-                entry.set_margin_top(16);
-                entry.set_margin_bottom(16);
-                entry.set_margin_start(16);
-                entry.set_margin_end(16);
-                dialog.content_area().append(&entry);
+                let button = gtk::Button::with_label("Buat Adegan");
+                button.add_css_class("suggested-action");
                 let tx = sender.input_sender().clone();
-                dialog.connect_response(move |dialog, response| {
-                    if response == gtk::ResponseType::Accept {
-                        let title = entry.text().to_string();
-                        if title.trim().is_empty() { return; }
-                        let _ = tx.send(AppMsg::CreateScene { chapter: chapter.clone(), title });
-                    }
-                    dialog.close();
+                let entry_clone = entry.clone();
+                let dialog_weak = dialog.downgrade();
+                button.connect_clicked(move |_| {
+                    let title = entry_clone.text().to_string();
+                    if title.trim().is_empty() { return; }
+                    let _ = tx.send(AppMsg::CreateScene { chapter: chapter.clone(), title });
+                    if let Some(dialog) = dialog_weak.upgrade() { dialog.close(); }
                 });
+                let button_clone = button.clone();
+                entry.connect_activate(move |_| button_clone.emit_clicked());
+                content.append(&entry);
+                content.append(&button);
+                dialog.set_child(Some(&content));
                 dialog.present();
             }
 

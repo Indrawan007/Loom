@@ -1579,6 +1579,7 @@ impl SimpleComponent for App {
 
                         // Left: Binder toggle + Vault menu + Quick Switcher + Editor/Corkboard segment
                         pack_start = &gtk::Button {
+                            add_css_class: "topbar-control",
                             #[watch]
                             set_visible: model.vault.is_some(),
                             set_icon_name: "sidebar-show-symbolic",
@@ -1590,6 +1591,7 @@ impl SimpleComponent for App {
                         },
 
                         pack_start = &gtk::MenuButton {
+                            add_css_class: "topbar-control",
                             set_icon_name: "folder-open-symbolic",
                             add_css_class: "flat",
                             set_tooltip_text: Some("Proyek & Folder Vault"),
@@ -1869,6 +1871,7 @@ impl SimpleComponent for App {
                         },
 
                         pack_start = &gtk::MenuButton {
+                            add_css_class: "topbar-control",
                             #[watch]
                             set_visible: model.vault.is_some(),
                             set_icon_name: "system-search-symbolic",
@@ -1878,6 +1881,7 @@ impl SimpleComponent for App {
                         },
 
                         pack_start = &gtk::Box {
+                            add_css_class: "topbar-control",
                             #[watch]
                             set_visible: model.vault.is_some(),
                             set_orientation: gtk::Orientation::Horizontal,
@@ -1903,6 +1907,7 @@ impl SimpleComponent for App {
 
                         // Right: Inspector toggle + Export + Split View + Unified Studio & Typography (`Aa`)
                         pack_end = &gtk::Button {
+                            add_css_class: "topbar-control",
                             #[watch]
                             set_visible: model.vault.is_some(),
                             set_icon_name: "sidebar-show-right-symbolic",
@@ -1914,6 +1919,7 @@ impl SimpleComponent for App {
                         },
 
                         pack_end = &gtk::Button {
+                            add_css_class: "topbar-control",
                             #[watch]
                             set_visible: model.vault.is_some(),
                             set_icon_name: "document-send-symbolic",
@@ -1923,6 +1929,7 @@ impl SimpleComponent for App {
                         },
 
                         pack_end = &gtk::Button {
+                            add_css_class: "topbar-control",
                             #[watch]
                             set_visible: model.vault.is_some(),
                             set_icon_name: "view-dual-symbolic",
@@ -1934,6 +1941,7 @@ impl SimpleComponent for App {
                         },
 
                         pack_end = &gtk::MenuButton {
+                            add_css_class: "topbar-control",
                             set_icon_name: "font-x-generic-symbolic",
                             add_css_class: "flat",
                             set_tooltip_text: Some("Tampilan, Tipografi & Mode Menulis"),

@@ -96,7 +96,7 @@ pub enum AppMsg {
     /// Immediately writes any pending buffer modifications atomically (`Ctrl+S` or file switch).
     SaveNow,
     ResolveConflict { path: PathBuf, original_local: String, disk: String, merged: Option<String> },
-    SaveConflictCopy { path: PathBuf, original_local: String, output: PathBuf },
+    SaveConflictCopy { path: PathBuf, original_local: String, content: String, output: PathBuf },
     RequestQuit,
     /// Triggered when the user edits Status, POV, Synopsis, or Author Notes in Right Inspector.
     InspectorMetadataEdited,
@@ -113,6 +113,7 @@ pub enum AppMsg {
     CreateChapter(String),
     RequestSceneInChapter(String),
     RequestRenameChapter,
+    RequestRenameChapterFor(String),
     RenameChapter { chapter: String, title: String },
     /// Creates a new Worldbuilding `.md` note inside `Worldbuilding/<category>/`.
     CreateLoreNote { category: String, title: String },
@@ -1227,16 +1228,23 @@ impl App {
             panes.append(&column);
         }
         content.append(&panes);
-        let actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        actions.set_halign(gtk::Align::End);
-        let copy = gtk::Button::with_label("Salin perubahan lokal");
-        let snapshot = local.to_string();
+        let actions = gtk::FlowBox::new();
+        actions.set_selection_mode(gtk::SelectionMode::None);
+        actions.set_min_children_per_line(1);
+        actions.set_max_children_per_line(3);
+        actions.set_column_spacing(8);
+        actions.set_row_spacing(8);
+        let local_view = local_view.expect("local conflict view");
+        let copy = gtk::Button::with_label("Salin teks panel lokal");
+        let copy_view = local_view.clone();
         let label = info.clone();
         copy.connect_clicked(move |button| {
-            button.clipboard().set_text(&snapshot);
-            label.set_text("Salinan lokal disalin ke clipboard. Simpan di tempat lain sebelum menutup Loom. Editor lokal belum diubah.");
+            let buffer = copy_view.buffer();
+            button.clipboard().set_text(&buffer.text(&buffer.start_iter(), &buffer.end_iter(), true));
+            label.set_text("Teks panel lokal disalin ke clipboard. Editor utama belum diubah.");
         });
-        let save_copy = gtk::Button::with_label("Simpan salinan lokal…");
+        let save_copy = gtk::Button::with_label("Simpan teks panel sebagai salinan…");
+        let save_view = local_view.clone();
         let tx = self.conflict_sender.clone();
         let source_path = path.to_path_buf();
         let original = local.to_string();
@@ -1247,15 +1255,17 @@ impl App {
             let tx = tx.clone();
             let path = source_path.clone();
             let original_local = original.clone();
+            let buffer = save_view.buffer();
+            let content = buffer.text(&buffer.start_iter(), &buffer.end_iter(), true).to_string();
             dialog.save(Some(&parent), gtk::gio::Cancellable::NONE, move |result| {
                 if let Ok(file) = result {
                     if let Some(output) = file.path() {
-                        let _ = tx.send(AppMsg::SaveConflictCopy { path, original_local, output });
+                        let _ = tx.send(AppMsg::SaveConflictCopy { path, original_local, content, output });
                     }
                 }
             });
         });
-        actions.append(&save_copy);
+        actions.insert(&save_copy, -1);
         if let Some(disk) = disk {
             let load = gtk::Button::with_label("Buang lokal & muat disk");
             load.add_css_class("destructive-action");
@@ -1265,16 +1275,45 @@ impl App {
             let load_disk = disk.to_string();
             let weak = window.downgrade();
             load.connect_clicked(move |_| {
-                let _ = tx.send(AppMsg::ResolveConflict { path: load_path.clone(), original_local: original_local.clone(), disk: load_disk.clone(), merged: None });
-                if let Some(window) = weak.upgrade() { window.close(); }
+                let Some(parent) = weak.upgrade() else { return; };
+                let confirm = gtk::Window::builder().title("Buang perubahan lokal?")
+                    .transient_for(&parent).modal(true).default_width(360).build();
+                let box_ = gtk::Box::new(gtk::Orientation::Vertical, 12);
+                box_.set_margin_top(16); box_.set_margin_bottom(16);
+                box_.set_margin_start(16); box_.set_margin_end(16);
+                let message = gtk::Label::new(Some("Perubahan lokal di editor dan teks yang diedit dalam dialog akan dibuang. Simpan salinan terlebih dahulu jika diperlukan."));
+                message.set_wrap(true);
+                message.set_xalign(0.0);
+                box_.append(&message);
+                let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+                buttons.set_halign(gtk::Align::End);
+                let cancel = gtk::Button::with_label("Batal");
+                let weak_confirm = confirm.downgrade();
+                cancel.connect_clicked(move |_| { if let Some(confirm) = weak_confirm.upgrade() { confirm.close(); } });
+                let discard = gtk::Button::with_label("Buang & muat disk");
+                discard.add_css_class("destructive-action");
+                let tx = tx.clone();
+                let path = load_path.clone();
+                let local = original_local.clone();
+                let disk = load_disk.clone();
+                let weak_confirm = confirm.downgrade();
+                let weak_parent = parent.downgrade();
+                discard.connect_clicked(move |_| {
+                    let _ = tx.send(AppMsg::ResolveConflict { path: path.clone(), original_local: local.clone(), disk: disk.clone(), merged: None });
+                    if let Some(confirm) = weak_confirm.upgrade() { confirm.close(); }
+                    if let Some(parent) = weak_parent.upgrade() { parent.close(); }
+                });
+                buttons.append(&cancel); buttons.append(&discard); box_.append(&buttons);
+                confirm.set_child(Some(&box_));
+                confirm.present(); cancel.grab_focus();
             });
-            actions.append(&load);
+            actions.insert(&load, -1);
             let merge = gtk::Button::with_label("Gunakan teks lokal yang diedit");
             let tx = self.conflict_sender.clone();
             let path = path.to_path_buf();
             let original_local = local.to_string();
             let disk = disk.to_string();
-            let view = local_view.expect("local conflict view");
+            let view = local_view.clone();
             let weak = window.downgrade();
             merge.connect_clicked(move |_| {
                 let buffer = view.buffer();
@@ -1282,13 +1321,13 @@ impl App {
                 let _ = tx.send(AppMsg::ResolveConflict { path: path.clone(), original_local: original_local.clone(), disk: disk.clone(), merged: Some(merged) });
                 if let Some(window) = weak.upgrade() { window.close(); }
             });
-            actions.append(&merge);
+            actions.insert(&merge, -1);
         }
         let close = gtk::Button::with_label("Kembali ke editor");
         let weak = window.downgrade();
         close.connect_clicked(move |_| { if let Some(window) = weak.upgrade() { window.close(); } });
-        actions.append(&copy);
-        actions.append(&close);
+        actions.insert(&copy, -1);
+        actions.insert(&close, -1);
         content.append(&actions);
         window.set_child(Some(&content));
         window.present();
@@ -3971,6 +4010,7 @@ impl SimpleComponent for App {
                     AppMsg::OpenChapterScrivenings(group)
                 }
                 BinderOutput::OpenChapterCorkboard(group) => AppMsg::OpenChapterCorkboard(group),
+                BinderOutput::RenameChapter(group) => AppMsg::RequestRenameChapterFor(group),
                 BinderOutput::AddScene(group) => AppMsg::RequestSceneInChapter(group),
                 BinderOutput::DeleteScene(path) => AppMsg::ConfirmTrashEntry(path),
                 BinderOutput::DeleteChapter(group) => AppMsg::ConfirmTrashChapter(group),
@@ -3990,6 +4030,7 @@ impl SimpleComponent for App {
                     AppMsg::OpenChapterScrivenings(group)
                 }
                 BinderOutput::OpenChapterCorkboard(group) => AppMsg::OpenChapterCorkboard(group),
+                BinderOutput::RenameChapter(group) => AppMsg::RequestRenameChapterFor(group),
                 BinderOutput::AddScene(group) => AppMsg::RequestSceneInChapter(group),
                 BinderOutput::DeleteScene(path) => AppMsg::ConfirmTrashEntry(path),
                 BinderOutput::DeleteChapter(group) => AppMsg::ConfirmTrashChapter(group),
@@ -4525,7 +4566,7 @@ impl SimpleComponent for App {
                     };
                     let scenes = vault.scenes_in_chapter(&chapter_group);
                     if scenes.is_empty() {
-                        self.notify_toast("Bab ini belum memiliki berkas adegan");
+                        sender.input(AppMsg::RequestSceneInChapter(chapter_group.clone()));
                         return;
                     }
                     let first = scenes[0].path.clone();
@@ -4680,12 +4721,12 @@ impl SimpleComponent for App {
                 }
             }
 
-            AppMsg::SaveConflictCopy { path, original_local, output } => {
+            AppMsg::SaveConflictCopy { path, original_local, content, output } => {
                 if self.conflict_local_text(&path).as_deref() != Some(original_local.as_str()) {
                     self.notify_toast("Editor berubah sejak dialog dibuka; buka dialog konflik kembali.");
                     return;
                 }
-                match loom_core::storage::write_new_file(&output, &original_local) {
+                match loom_core::storage::write_new_file(&output, &content) {
                     Ok(()) => self.notify_toast(&format!("Salinan pemulihan disimpan: {}", output.display())),
                     Err(err) => self.notify_toast(&format!("Gagal menyimpan salinan (berkas tidak boleh sudah ada): {err}")),
                 }
@@ -4779,9 +4820,14 @@ impl SimpleComponent for App {
                     (entry.section == VaultSection::Manuscript).then(|| entry.group.clone())
                 });
                 let Some(chapter) = chapter else {
-                    self.notify_toast(self.locale.tr("Buka bab atau adegan untuk mengganti nama bab", "Open a chapter or scene to rename the chapter"));
+                    self.notify_toast(self.locale.tr("Pilih header bab atau buka adegan untuk mengganti nama", "Select a chapter header or open a scene to rename it"));
                     return;
                 };
+                sender.input(AppMsg::RequestRenameChapterFor(chapter));
+            }
+
+            AppMsg::RequestRenameChapterFor(chapter) => {
+                if !self.vault.as_ref().is_some_and(|vault| vault.manuscript_chapters().contains(&chapter)) { return; }
                 let dialog = gtk::Window::builder()
                     .title(self.locale.tr("Ganti Nama Bab", "Rename Chapter"))
                     .transient_for(&self.main_window).modal(true).default_width(360).build();

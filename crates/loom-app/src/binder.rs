@@ -32,6 +32,7 @@ pub enum BinderItemMsg {
     RowClicked,
     ChapterHeaderClicked,
     ChapterCorkboardClicked,
+    RenameChapterClicked,
     AddSceneClicked,
     DeleteChapterClicked,
     DeleteSceneClicked,
@@ -45,6 +46,7 @@ pub enum BinderOutput {
     OpenEntry(PathBuf),
     OpenChapterScrivenings(String),
     OpenChapterCorkboard(String),
+    RenameChapter(String),
     AddScene(String),
     DeleteChapter(String),
     DeleteScene(PathBuf),
@@ -92,6 +94,15 @@ impl FactoryComponent for BinderItem {
                     set_hexpand: true,
                     set_tooltip_text: Some("Buka bab dalam Scrivenings · F2 untuk mengganti nama"),
                     connect_clicked => BinderItemMsg::ChapterHeaderClicked,
+                    add_controller = gtk::EventControllerKey {
+                        connect_key_pressed[sender] => move |_, key, _, _| {
+                            if key == gdk::Key::F2 {
+                                sender.input(BinderItemMsg::RenameChapterClicked);
+                                return relm4::gtk::glib::Propagation::Stop;
+                            }
+                            relm4::gtk::glib::Propagation::Proceed
+                        },
+                    },
 
                     gtk::Box {
                         set_orientation: gtk::Orientation::Horizontal,
@@ -121,6 +132,15 @@ impl FactoryComponent for BinderItem {
                     set_valign: gtk::Align::Center,
                     set_tooltip_text: Some("Tambah adegan ke bab ini"),
                     connect_clicked => BinderItemMsg::AddSceneClicked,
+                },
+
+                gtk::Button {
+                    set_icon_name: "document-edit-symbolic",
+                    add_css_class: "flat",
+                    add_css_class: "compact-icon-btn",
+                    set_valign: gtk::Align::Center,
+                    set_tooltip_text: Some("Ganti nama bab"),
+                    connect_clicked => BinderItemMsg::RenameChapterClicked,
                 },
 
                 gtk::Button {
@@ -302,6 +322,9 @@ impl FactoryComponent for BinderItem {
             }
             BinderItemMsg::ChapterHeaderClicked => {
                 let _ = sender.output(BinderOutput::OpenChapterScrivenings(self.group.clone()));
+            }
+            BinderItemMsg::RenameChapterClicked => {
+                let _ = sender.output(BinderOutput::RenameChapter(self.group.clone()));
             }
             BinderItemMsg::DeleteChapterClicked => {
                 let _ = sender.output(BinderOutput::DeleteChapter(self.group.clone()));

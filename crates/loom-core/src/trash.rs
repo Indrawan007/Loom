@@ -128,7 +128,7 @@ pub fn permanently_delete_trashed_file(vault_root: &Path, trash_id: &str) -> Res
     let index = manifest.items.iter().position(|item| item.id == trash_id)
         .ok_or_else(|| LoomError::Io {
             path: dir.clone(),
-            source: std::io::Error::new(std::io::ErrorKind::NotFound, "Item Trash tidak ditemukan"),
+            source: std::io::Error::new(std::io::ErrorKind::NotFound, "Trash item not found"),
         })?;
     let filename = Path::new(&manifest.items[index].stored_file_name);
     if filename.components().count() != 1
@@ -174,7 +174,7 @@ fn restore_with_manifest_saver(
     reject_symlink_components(vault_root, Path::new(".loom/trash"))?;
     let mut manifest = load_manifest(&dir)?;
     let idx = manifest.items.iter().position(|item| item.id == trash_id)
-        .ok_or_else(|| LoomError::Io { path: dir.clone(), source: std::io::Error::new(std::io::ErrorKind::NotFound, "Item Trash tidak ditemukan") })?;
+        .ok_or_else(|| LoomError::Io { path: dir.clone(), source: std::io::Error::new(std::io::ErrorKind::NotFound, "Trash item not found") })?;
     let record = &manifest.items[idx];
     let stored = Path::new(&record.stored_file_name);
     let relative = Path::new(&record.original_rel_path);

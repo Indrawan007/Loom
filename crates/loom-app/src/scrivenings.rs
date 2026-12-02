@@ -82,7 +82,7 @@ impl ScriveningsChapterView {
 
         let total_words: usize = scenes.iter().map(|s| s.stats.words).sum();
         let meta_lbl = gtk::Label::new(Some(&format!(
-            "Mode Scrivenings  ·  {} adegan  ·  {} kata",
+            "Scrivenings  ·  {} scenes  ·  {} words",
             scenes.len(),
             total_words
         )));
@@ -93,7 +93,7 @@ impl ScriveningsChapterView {
         banner.append(&title_col);
 
         if let Some(first_scene) = scenes.first() {
-            let exit_btn = gtk::Button::with_label("Adegan Tunggal");
+            let exit_btn = gtk::Button::with_label("Single Scene");
             exit_btn.add_css_class("flat");
             exit_btn.set_valign(gtk::Align::Center);
             let tx = sender.input_sender().clone();
@@ -122,13 +122,13 @@ impl ScriveningsChapterView {
             title_label.set_halign(gtk::Align::Start);
             title_label.add_css_class("scrivenings-scene-title");
 
-            let word_label = gtk::Label::new(Some(&format!("{} kata", entry.stats.words)));
+            let word_label = gtk::Label::new(Some(&format!("{} words", entry.stats.words)));
             word_label.add_css_class("word-pill");
 
             let open_single_btn = gtk::Button::from_icon_name("go-next-symbolic");
             open_single_btn.add_css_class("flat");
             open_single_btn.add_css_class("compact-icon-btn");
-            open_single_btn.set_tooltip_text(Some("Fokuskan adegan ini saja"));
+            open_single_btn.set_tooltip_text(Some("Focus on this scene"));
             {
                 let tx = sender.input_sender().clone();
                 let p = entry.path.clone();
@@ -216,7 +216,7 @@ impl ScriveningsChapterView {
 
     pub fn update_slot_badge(&self, path: &Path, idx_display: Option<&str>, words: usize) {
         if let Some(slot) = self.slot_by_path(path) {
-            slot.word_label.set_label(&format!("{words} kata"));
+            slot.word_label.set_label(&format!("{words} words"));
             if let Some(new_title) = idx_display {
                 slot.title_label.set_label(new_title);
             }

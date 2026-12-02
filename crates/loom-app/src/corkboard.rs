@@ -44,8 +44,8 @@ impl CorkboardView {
         toolbar.add_css_class("corkboard-toolbar");
 
         let chapters_cache: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
-        let filter_dropdown = gtk::DropDown::from_strings(&["Seluruh Naskah"]);
-        filter_dropdown.set_tooltip_text(Some("Saring kartu adegan berdasarkan Bab"));
+        let filter_dropdown = gtk::DropDown::from_strings(&["Entire Manuscript"]);
+        filter_dropdown.set_tooltip_text(Some("Filter scene cards by chapter"));
 
         let filter_sig = {
             let tx = sender.input_sender().clone();
@@ -62,13 +62,13 @@ impl CorkboardView {
         };
         toolbar.append(&filter_dropdown);
 
-        let summary_label = gtk::Label::new(Some("0 adegan"));
+        let summary_label = gtk::Label::new(Some("0 scenes"));
         summary_label.add_css_class("word-pill");
         summary_label.set_hexpand(true);
         summary_label.set_halign(gtk::Align::Start);
         toolbar.append(&summary_label);
 
-        let scrivenings_btn = gtk::Button::with_label("Buka Scrivenings");
+        let scrivenings_btn = gtk::Button::with_label("Open Scrivenings");
         scrivenings_btn.add_css_class("flat");
         scrivenings_btn.set_visible(false);
         {
@@ -86,7 +86,7 @@ impl CorkboardView {
         }
         toolbar.append(&scrivenings_btn);
 
-        let exit_btn = gtk::Button::with_label("Kembali ke Editor");
+        let exit_btn = gtk::Button::with_label("Back to Editor");
         exit_btn.add_css_class("flat");
         {
             let tx = sender.input_sender().clone();
@@ -154,7 +154,7 @@ impl CorkboardView {
         }
 
         let all_label = locale
-            .tr("Seluruh Naskah", "Full Manuscript")
+            .tr("Entire Manuscript", "Full Manuscript")
             .to_string();
         let mut display_labels: Vec<String> = Vec::with_capacity(chapters.len() + 1);
         display_labels.push(all_label);
@@ -179,7 +179,7 @@ impl CorkboardView {
         let total_words: usize = scenes.iter().map(|s| s.stats.words).sum();
         let summary_text = match locale {
             UiLocale::Id => format!(
-                "{} adegan  ·  {} kata  ·  seret kartu untuk mengurutkan alur",
+                "{} scenes  ·  {} words  ·  drag cards to reorder",
                 scenes.len(),
                 format_count(total_words, locale)
             ),
@@ -231,7 +231,7 @@ fn build_index_card(
     let drag_lbl = gtk::Label::new(Some(&format!("{index_1based:02}")));
     drag_lbl.add_css_class("word-pill");
     drag_lbl.set_tooltip_text(Some(locale.tr(
-        "Seret kartu ini untuk mengubah urutan adegan",
+        "Drag this card to reorder scenes",
         "Drag this card to reorder scenes",
     )));
     top_row.append(&drag_lbl);
@@ -259,7 +259,7 @@ fn build_index_card(
     open_btn.add_css_class("flat");
     open_btn.set_hexpand(true);
     open_btn.set_tooltip_text(Some(locale.tr(
-        "Buka adegan di editor",
+        "Open scene in editor",
         "Open scene in editor",
     )));
     let title_lbl = gtk::Label::new(Some(&entry.display_title));
@@ -280,7 +280,7 @@ fn build_index_card(
     split_btn.add_css_class("compact-icon-btn");
     split_btn.set_valign(gtk::Align::Center);
     split_btn.set_tooltip_text(Some(locale.tr(
-        "Buka di Split View",
+        "Open in Split View",
         "Open in Split View",
     )));
     {
@@ -307,7 +307,7 @@ fn build_index_card(
     syn_view.set_height_request(88);
     syn_view.add_css_class("corkboard-synopsis");
     syn_view.set_tooltip_text(Some(locale.tr(
-        "Sunting sinopsis adegan langsung di kartu ini",
+        "Edit the scene synopsis on this card",
         "Edit scene synopsis directly on this card",
     )));
 
@@ -349,7 +349,7 @@ fn build_index_card(
     pov_lbl.add_css_class("word-pill");
 
     let wc_lbl = gtk::Label::new(Some(&match locale {
-        UiLocale::Id => format!("{} kata", format_count(entry.stats.words, locale)),
+        UiLocale::Id => format!("{} words", format_count(entry.stats.words, locale)),
         UiLocale::En => format!("{} words", format_count(entry.stats.words, locale)),
     }));
     wc_lbl.add_css_class("word-pill");

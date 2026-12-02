@@ -4,35 +4,35 @@ use thiserror::Error;
 /// Unified error type for `loom-core` operations.
 #[derive(Debug, Error)]
 pub enum LoomError {
-    #[error("Gagal mengakses berkas '{path}': {source}")]
+    #[error("Could not access file '{path}': {source}")]
     Io {
         path: PathBuf,
         #[source]
         source: std::io::Error,
     },
 
-    #[error("Direktori Vault tidak ditemukan atau bukan folder valid: '{0}'")]
+    #[error("Vault directory not found or invalid: '{0}'")]
     InvalidVaultPath(PathBuf),
 
-    #[error("Gagal mengurai YAML Frontmatter: {0}")]
+    #[error("Could not parse YAML frontmatter: {0}")]
     FrontmatterParse(#[from] serde_yml::Error),
 
-    #[error("Gagal membaca konfigurasi proyek (.loom/project.toml): {0}")]
+    #[error("Could not read project configuration (.loom/project.toml): {0}")]
     ProjectTomlDe(#[from] toml::de::Error),
 
-    #[error("Gagal menyimpan konfigurasi proyek (.loom/project.toml): {0}")]
+    #[error("Could not save project configuration (.loom/project.toml): {0}")]
     ProjectTomlSer(#[from] toml::ser::Error),
 
-    #[error("Kesalahan indeks SQLite (.loom/index.db): {0}")]
+    #[error("SQLite index error (.loom/index.db): {0}")]
     Sqlite(#[from] rusqlite::Error),
 
-    #[error("Kesalahan pemantau berkas (notify): {0}")]
+    #[error("File watcher error (notify): {0}")]
     Watcher(#[from] notify::Error),
 
-    #[error("Gagal mengompilasi/mengekspor naskah: {0}")]
+    #[error("Could not compile/export manuscript: {0}")]
     Export(String),
 
-    #[error("Nama berkas tidak boleh kosong")]
+    #[error("File name cannot be empty")]
     EmptyFileName,
 }
 

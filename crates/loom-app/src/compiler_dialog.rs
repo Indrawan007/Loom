@@ -100,7 +100,7 @@ pub fn show_compiler_dialog(
     author_entry.set_placeholder_text(Some(locale.tr("Nama Penulis", "Author Name")));
     meta_card.append(&labeled_row(locale.tr("Penulis", "Author"), &author_entry));
 
-    let book_lang_dd = gtk::DropDown::from_strings(&["Bahasa Indonesia (id)", "English (en)"]);
+    let book_lang_dd = gtk::DropDown::from_strings(&["Indonesian (id)", "English (en)"]);
     if vault.config.book.language.trim().starts_with("en") {
         book_lang_dd.set_selected(1);
     } else {
@@ -235,7 +235,7 @@ pub fn show_compiler_dialog(
     actions.set_halign(gtk::Align::End);
     actions.set_margin_top(4);
 
-    let cancel_btn = gtk::Button::with_label(locale.tr("Batal", "Cancel"));
+    let cancel_btn = gtk::Button::with_label(locale.tr("Cancel", "Cancel"));
     {
         let win_weak = win.downgrade();
         cancel_btn.connect_clicked(move |_| {
@@ -437,7 +437,7 @@ pub fn show_project_settings_dialog(
         &author_entry,
     ));
 
-    let book_lang_dd = gtk::DropDown::from_strings(&["Bahasa Indonesia (id)", "English (en)"]);
+    let book_lang_dd = gtk::DropDown::from_strings(&["Indonesian (id)", "English (en)"]);
     if vault.config.book.language.trim().starts_with("en") {
         book_lang_dd.set_selected(1);
     } else {
@@ -481,7 +481,7 @@ pub fn show_project_settings_dialog(
     actions.set_halign(gtk::Align::End);
     actions.set_margin_top(4);
 
-    let cancel_btn = gtk::Button::with_label(locale.tr("Batal", "Cancel"));
+    let cancel_btn = gtk::Button::with_label(locale.tr("Cancel", "Cancel"));
     {
         let win_weak = win.downgrade();
         cancel_btn.connect_clicked(move |_| {

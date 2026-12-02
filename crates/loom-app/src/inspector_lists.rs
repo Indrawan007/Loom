@@ -75,7 +75,7 @@ impl FactoryComponent for BacklinkRowItem {
                             },
 
                             gtk::Label {
-                                set_label: &format!("{} · brs {}", self.source_group_display, self.line_number),
+                                set_label: &format!("{} · line {}", self.source_group_display, self.line_number),
                                 add_css_class: "word-pill",
                             },
                         },
@@ -94,7 +94,7 @@ impl FactoryComponent for BacklinkRowItem {
                     add_css_class: "flat",
                     add_css_class: "compact-icon-btn",
                     set_valign: gtk::Align::Center,
-                    set_tooltip_text: Some("Buka di Split View"),
+                    set_tooltip_text: Some("Open in Split View"),
                     connect_clicked => BacklinkRowMsg::OpenSplitClicked,
                 },
             },
@@ -180,7 +180,7 @@ impl FactoryComponent for SnapshotRowItem {
                 },
 
                 gtk::Label {
-                    set_label: &format!("{}  ·  {} kata ({})", self.created_at, self.words, self.delta_text),
+                    set_label: &format!("{}  ·  {} words ({})", self.created_at, self.words, self.delta_text),
                     set_halign: gtk::Align::Start,
                     set_ellipsize: gtk::pango::EllipsizeMode::End,
                     add_css_class: "inspector-stat-label",
@@ -192,7 +192,7 @@ impl FactoryComponent for SnapshotRowItem {
                 add_css_class: "flat",
                 add_css_class: "compact-icon-btn",
                 set_valign: gtk::Align::Center,
-                set_tooltip_text: Some("Pulihkan versi ini (otomatis menyimpan cadangan versi saat ini)"),
+                set_tooltip_text: Some("Restore this version (backs up the current version first)"),
                 connect_clicked => SnapshotRowMsg::RestoreClicked,
             },
         }
@@ -277,7 +277,7 @@ impl FactoryComponent for TrashRowItem {
             },
 
             gtk::Button {
-                set_label: "Pulihkan",
+                set_label: "Restore",
                 add_css_class: "flat",
                 set_valign: gtk::Align::Center,
                 connect_clicked => TrashRowMsg::RestoreClicked,
@@ -287,7 +287,7 @@ impl FactoryComponent for TrashRowItem {
                 set_icon_name: "user-trash-symbolic",
                 add_css_class: "flat",
                 set_valign: gtk::Align::Center,
-                set_tooltip_text: Some("Hapus selamanya"),
+                set_tooltip_text: Some("Delete permanently"),
                 connect_clicked => TrashRowMsg::DeleteClicked,
             },
         }

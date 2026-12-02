@@ -206,8 +206,6 @@ pub enum AppMsg {
     SetMaxColumnWidth(u32),
     /// Sets editor wrapped-line vertical spacing (`line_spacing_px`).
     SetLineSpacing(u32),
-    /// Switches UI display language (`UiLocale::Id` Bahasa Indonesia / `UiLocale::En` English).
-    SetLocale(UiLocale),
 }
 
 struct InspectorControls {
@@ -226,7 +224,7 @@ struct InspectorControls {
 impl InspectorControls {
     fn new(sender: &ComponentSender<App>) -> Self {
         let status_dropdown = gtk::DropDown::from_strings(&[
-            "— Tanpa Status —",
+            "— No Status —",
             "To Do",
             "First Draft",
             "Revised",
@@ -241,7 +239,7 @@ impl InspectorControls {
         };
 
         let pov_entry = gtk::Entry::new();
-        pov_entry.set_placeholder_text(Some("Mis. Arya Wijaya"));
+        pov_entry.set_placeholder_text(Some("e.g. Alex Morgan"));
         pov_entry.set_hexpand(true);
         let pov_sig = {
             let tx = sender.input_sender().clone();
@@ -353,7 +351,7 @@ impl QuickSwitcherWidgets {
 
         let search_entry = gtk::Entry::new();
         search_entry.set_placeholder_text(Some(
-            "Cari adegan, karakter, atau #tag...",
+            "Search scenes, characters, or #tags...",
         ));
 
         let scroller = gtk::ScrolledWindow::new();
@@ -391,7 +389,7 @@ impl QuickSwitcherWidgets {
 
         let matches = vault.quick_search(query, 14);
         if matches.is_empty() {
-            let empty_lbl = gtk::Label::new(Some("Tidak ada catatan yang cocok."));
+            let empty_lbl = gtk::Label::new(Some("No matching notes."));
             empty_lbl.add_css_class("inspector-stat-label");
             self.results_box.append(&empty_lbl);
             return;
@@ -453,7 +451,7 @@ impl QuickSwitcherWidgets {
 
             let split_btn = gtk::Button::from_icon_name("view-dual-symbolic");
             split_btn.add_css_class("flat");
-            split_btn.set_tooltip_text(Some("Buka di Split View kanan"));
+            split_btn.set_tooltip_text(Some("Open in Split View"));
             {
                 let tx = sender.input_sender().clone();
                 let p = cand.path.clone();
@@ -1062,9 +1060,9 @@ impl App {
                 {
                     let diff = summarize_diff(&current_text, &snap_raw);
                     match diff.word_delta.cmp(&0) {
-                        std::cmp::Ordering::Equal => "sama".to_string(),
-                        std::cmp::Ordering::Greater => format!("+{} kata", diff.word_delta),
-                        std::cmp::Ordering::Less => format!("{} kata", diff.word_delta),
+                        std::cmp::Ordering::Equal => "same".to_string(),
+                        std::cmp::Ordering::Greater => format!("+{} words", diff.word_delta),
+                        std::cmp::Ordering::Less => format!("{} words", diff.word_delta),
                     }
                 } else {
                     "-".to_string()
@@ -1189,7 +1187,7 @@ impl App {
             return;
         }
         let window = gtk::Window::builder()
-            .title("Konflik penyimpanan")
+            .title("Save Conflict")
             .transient_for(&self.main_window)
             .modal(false)
             .default_width(900)
@@ -1201,7 +1199,7 @@ impl App {
         content.set_margin_start(12);
         content.set_margin_end(12);
         let info = gtk::Label::new(Some(&format!(
-            "Berkas berubah di luar Loom: {}\nPenyimpanan dibatalkan. Tampilan ini adalah salinan saat konflik terdeteksi; editor tetap berisi perubahan lokal.",
+            "The file changed outside Loom: {}\nSave was cancelled. These are the versions at the time of the conflict; the editor still contains your local changes.",
             path.display()
         )));
         info.set_wrap(true);
@@ -1210,7 +1208,7 @@ impl App {
         let panes = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         panes.set_vexpand(true);
         let mut local_view = None;
-        for (heading, value) in [("Versi lokal (dapat diedit untuk menggabungkan)", local), ("Versi di disk", disk.unwrap_or("Berkas tidak dapat dibaca atau telah dihapus."))] {
+        for (heading, value) in [("Local version (edit to merge)", local), ("Version on disk", disk.unwrap_or("The file could not be read or has been deleted."))] {
             let column = gtk::Box::new(gtk::Orientation::Vertical, 4);
             column.set_hexpand(true);
             let label = gtk::Label::new(Some(heading));
@@ -1235,23 +1233,23 @@ impl App {
         actions.set_column_spacing(8);
         actions.set_row_spacing(8);
         let local_view = local_view.expect("local conflict view");
-        let copy = gtk::Button::with_label("Salin teks panel lokal");
+        let copy = gtk::Button::with_label("Copy local panel text");
         let copy_view = local_view.clone();
         let label = info.clone();
         copy.connect_clicked(move |button| {
             let buffer = copy_view.buffer();
             button.clipboard().set_text(&buffer.text(&buffer.start_iter(), &buffer.end_iter(), true));
-            label.set_text("Teks panel lokal disalin ke clipboard. Editor utama belum diubah.");
+            label.set_text("Local panel text copied to the clipboard. The main editor is unchanged.");
         });
-        let save_copy = gtk::Button::with_label("Simpan teks panel sebagai salinan…");
+        let save_copy = gtk::Button::with_label("Save panel text as a copy…");
         let save_view = local_view.clone();
         let tx = self.conflict_sender.clone();
         let source_path = path.to_path_buf();
         let original = local.to_string();
         let parent = window.clone();
         save_copy.connect_clicked(move |_| {
-            let dialog = gtk::FileDialog::builder().title("Simpan salinan pemulihan")
-                .initial_name("salinan-pemulihan.md").modal(true).build();
+            let dialog = gtk::FileDialog::builder().title("Save Recovery Copy")
+                .initial_name("recovery-copy.md").modal(true).build();
             let tx = tx.clone();
             let path = source_path.clone();
             let original_local = original.clone();
@@ -1267,7 +1265,7 @@ impl App {
         });
         actions.insert(&save_copy, -1);
         if let Some(disk) = disk {
-            let load = gtk::Button::with_label("Buang lokal & muat disk");
+            let load = gtk::Button::with_label("Discard local & load disk");
             load.add_css_class("destructive-action");
             let tx = self.conflict_sender.clone();
             let load_path = path.to_path_buf();
@@ -1276,21 +1274,21 @@ impl App {
             let weak = window.downgrade();
             load.connect_clicked(move |_| {
                 let Some(parent) = weak.upgrade() else { return; };
-                let confirm = gtk::Window::builder().title("Buang perubahan lokal?")
+                let confirm = gtk::Window::builder().title("Discard local changes?")
                     .transient_for(&parent).modal(true).default_width(360).build();
                 let box_ = gtk::Box::new(gtk::Orientation::Vertical, 12);
                 box_.set_margin_top(16); box_.set_margin_bottom(16);
                 box_.set_margin_start(16); box_.set_margin_end(16);
-                let message = gtk::Label::new(Some("Perubahan lokal di editor dan teks yang diedit dalam dialog akan dibuang. Simpan salinan terlebih dahulu jika diperlukan."));
+                let message = gtk::Label::new(Some("Local changes in the editor and text edited in this dialog will be discarded. Save a copy first if needed."));
                 message.set_wrap(true);
                 message.set_xalign(0.0);
                 box_.append(&message);
                 let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
                 buttons.set_halign(gtk::Align::End);
-                let cancel = gtk::Button::with_label("Batal");
+                let cancel = gtk::Button::with_label("Cancel");
                 let weak_confirm = confirm.downgrade();
                 cancel.connect_clicked(move |_| { if let Some(confirm) = weak_confirm.upgrade() { confirm.close(); } });
-                let discard = gtk::Button::with_label("Buang & muat disk");
+                let discard = gtk::Button::with_label("Discard & load disk");
                 discard.add_css_class("destructive-action");
                 let tx = tx.clone();
                 let path = load_path.clone();
@@ -1308,7 +1306,7 @@ impl App {
                 confirm.present(); cancel.grab_focus();
             });
             actions.insert(&load, -1);
-            let merge = gtk::Button::with_label("Gunakan teks lokal yang diedit");
+            let merge = gtk::Button::with_label("Use edited local text");
             let tx = self.conflict_sender.clone();
             let path = path.to_path_buf();
             let original_local = local.to_string();
@@ -1323,7 +1321,7 @@ impl App {
             });
             actions.insert(&merge, -1);
         }
-        let close = gtk::Button::with_label("Kembali ke editor");
+        let close = gtk::Button::with_label("Back to editor");
         let weak = window.downgrade();
         close.connect_clicked(move |_| { if let Some(window) = weak.upgrade() { window.close(); } });
         actions.insert(&copy, -1);
@@ -1337,7 +1335,7 @@ impl App {
     /// Do not overwrite a document that changed (or vanished) since this editor loaded it.
     fn checked_document_write(&mut self, path: &Path, text: &str) -> bool {
         let Some(baseline) = self.disk_baselines.get(path) else {
-            self.notify_toast("Penyimpanan dibatalkan: versi awal berkas tidak tersedia. Salin perubahan sebelum memuat ulang.");
+            self.notify_toast("Save cancelled: the original file version is unavailable. Copy your changes before reloading.");
             return false;
         };
         self.mark_internal_write();
@@ -1345,7 +1343,7 @@ impl App {
             Ok(false) => {
                 let disk = read_text_file(path);
                 self.show_save_conflict(path, text, disk.as_deref().ok());
-                self.notify_toast("Berkas berubah di luar Loom; penyimpanan dibatalkan.");
+                self.notify_toast("File changed outside Loom; save cancelled.");
                 false
             }
             Ok(true) => {
@@ -1353,7 +1351,7 @@ impl App {
                 true
             }
             Err(err) => {
-                self.notify_toast(&format!("Gagal menyimpan berkas: {err}"));
+                self.notify_toast(&format!("Could not save file: {err}"));
                 false
             }
         }
@@ -1433,7 +1431,7 @@ impl App {
 
     fn flush_scrivenings_scene(&mut self, path: &Path, sender: &ComponentSender<Self>) -> bool {
         let Some(slot) = self.scrivenings.slot_by_path(path) else {
-            self.notify_toast("Adegan belum tersimpan tidak tersedia; simpan dibatalkan.");
+            self.notify_toast("Unsaved scene is unavailable; save cancelled.");
             return false;
         };
         let text = slot.editor.current_text();
@@ -1528,7 +1526,7 @@ fn confirm_trash(window: &adw::ApplicationWindow, title: &str, description: &str
     content.append(&label);
     let actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     actions.set_halign(gtk::Align::End);
-    let cancel = gtk::Button::with_label("Batal");
+    let cancel = gtk::Button::with_label("Cancel");
     let weak = dialog.downgrade();
     cancel.connect_clicked(move |_| { if let Some(dialog) = weak.upgrade() { dialog.close(); } });
     let delete = gtk::Button::with_label(action_label);
@@ -1583,9 +1581,9 @@ where
     seg_box.set_homogeneous(true);
     seg_box.add_css_class("linked");
 
-    let btn_char = gtk::Button::with_label("Karakter");
+    let btn_char = gtk::Button::with_label("Characters");
     btn_char.add_css_class("studio-segment-active");
-    let btn_loc = gtk::Button::with_label("Lokasi");
+    let btn_loc = gtk::Button::with_label("Locations");
     let btn_lore = gtk::Button::with_label("Lore");
 
     seg_box.append(&btn_char);
@@ -1594,7 +1592,7 @@ where
     container.append(&seg_box);
 
     let group_entry = gtk::Entry::new();
-    group_entry.set_placeholder_text(Some("Characters / Locations / Lore / Faksi"));
+    group_entry.set_placeholder_text(Some("Characters / Locations / Lore / Factions"));
     group_entry.set_text("Characters");
     container.append(&group_entry);
 
@@ -1635,16 +1633,16 @@ where
         });
     }
 
-    let title_lbl = gtk::Label::new(Some("Nama Entitas / Judul Catatan"));
+    let title_lbl = gtk::Label::new(Some("Entity name / Note title"));
     title_lbl.set_halign(gtk::Align::Start);
     title_lbl.add_css_class("frontmatter-prop-key");
     container.append(&title_lbl);
 
     let title_entry = gtk::Entry::new();
-    title_entry.set_placeholder_text(Some("Mis. Arka atau Pelabuhan Kabut"));
+    title_entry.set_placeholder_text(Some("e.g. Alex or Mist Harbor"));
     container.append(&title_entry);
 
-    let create_btn = gtk::Button::with_label("Buat Catatan Dunia");
+    let create_btn = gtk::Button::with_label("Create Worldbuilding Note");
     create_btn.add_css_class("suggested-action");
     create_btn.set_margin_top(2);
 
@@ -1690,9 +1688,9 @@ fn build_snapshot_popover(sender: &ComponentSender<App>) -> gtk::Popover {
     vbox.set_width_request(235);
 
     let entry = gtk::Entry::new();
-    entry.set_placeholder_text(Some("Label snapshot (mis. Sebelum revisi klimaks)"));
+    entry.set_placeholder_text(Some("Snapshot label (e.g. Before climax revision)"));
 
-    let btn = gtk::Button::with_label("Simpan Snapshot Lokal");
+    let btn = gtk::Button::with_label("Save Local Snapshot");
     btn.add_css_class("suggested-action");
 
     {
@@ -1736,17 +1734,17 @@ fn build_targets_popover(sender: &ComponentSender<App>) -> gtk::Popover {
     vbox.set_margin_end(10);
     vbox.set_width_request(220);
 
-    let daily_lbl = gtk::Label::new(Some("Target Harian (kata):"));
+    let daily_lbl = gtk::Label::new(Some("Daily target (words):"));
     daily_lbl.set_halign(gtk::Align::Start);
     let daily_entry = gtk::Entry::new();
     daily_entry.set_text("1000");
 
-    let novel_lbl = gtk::Label::new(Some("Target Total Novel (kata):"));
+    let novel_lbl = gtk::Label::new(Some("Manuscript target (words):"));
     novel_lbl.set_halign(gtk::Align::Start);
     let novel_entry = gtk::Entry::new();
     novel_entry.set_text("80000");
 
-    let save_btn = gtk::Button::with_label("Simpan Target");
+    let save_btn = gtk::Button::with_label("Save Targets");
     save_btn.add_css_class("suggested-action");
 
     {
@@ -1826,7 +1824,7 @@ impl SimpleComponent for App {
                             set_visible: model.vault.is_some(),
                             set_icon_name: "sidebar-show-symbolic",
                             add_css_class: "flat",
-                            set_tooltip_text: Some("Tampilkan / Sembunyikan Binder (Ctrl+\\)"),
+                            set_tooltip_text: Some("Show / hide Binder (Ctrl+\\)"),
                             #[watch]
                             set_class_active: ("toolbar-toggle-active", model.show_binder),
                             connect_clicked => AppMsg::ToggleBinder,
@@ -1836,7 +1834,7 @@ impl SimpleComponent for App {
                             add_css_class: "topbar-control",
                             set_icon_name: "folder-open-symbolic",
                             add_css_class: "flat",
-                            set_tooltip_text: Some("Proyek & Folder Vault"),
+                            set_tooltip_text: Some("Project & Vault"),
 
                             #[wrap(Some)]
                             set_popover = &gtk::Popover {
@@ -2134,7 +2132,7 @@ impl SimpleComponent for App {
                             set_visible: model.vault.is_some(),
                             set_icon_name: "system-search-symbolic",
                             add_css_class: "flat",
-                            set_tooltip_text: Some("Quick Switcher — Cari adegan, karakter, atau #tag (Ctrl+K)"),
+                            set_tooltip_text: Some("Quick Switcher — Search scenes, characters, or #tags (Ctrl+K)"),
                             set_popover: Some(&quick_switcher_pop),
                         },
 
@@ -2148,7 +2146,7 @@ impl SimpleComponent for App {
 
                             gtk::Button {
                                 set_icon_name: "document-edit-symbolic",
-                                set_tooltip_text: Some("Ruang Tulis Naskah"),
+                                set_tooltip_text: Some("Manuscript workspace"),
                                 #[watch]
                                 set_class_active: ("toolbar-toggle-active", !model.show_corkboard),
                                 connect_clicked => AppMsg::ShowEditorView,
@@ -2156,7 +2154,7 @@ impl SimpleComponent for App {
 
                             gtk::Button {
                                 set_icon_name: "view-grid-symbolic",
-                                set_tooltip_text: Some("Corkboard — Papan Kartu Alur Cerita (Ctrl+Shift+C)"),
+                                set_tooltip_text: Some("Corkboard — Story cards (Ctrl+Shift+C)"),
                                 #[watch]
                                 set_class_active: ("toolbar-toggle-active", model.show_corkboard),
                                 connect_clicked => AppMsg::ToggleCorkboard,
@@ -2170,7 +2168,7 @@ impl SimpleComponent for App {
                             set_visible: model.vault.is_some(),
                             set_icon_name: "sidebar-show-right-symbolic",
                             add_css_class: "flat",
-                            set_tooltip_text: Some("Tampilkan / Sembunyikan Inspektur (Ctrl+Alt+I)"),
+                            set_tooltip_text: Some("Show / hide Inspector (Ctrl+Alt+I)"),
                             #[watch]
                             set_class_active: ("toolbar-toggle-active", model.show_inspector),
                             connect_clicked => AppMsg::ToggleInspector,
@@ -2182,7 +2180,7 @@ impl SimpleComponent for App {
                             set_visible: model.vault.is_some(),
                             set_icon_name: "document-send-symbolic",
                             add_css_class: "flat",
-                            set_tooltip_text: Some("Ekspor Buku — EPUB, PDF, DOCX, Markdown (Ctrl+Shift+E)"),
+                            set_tooltip_text: Some("Export book — EPUB, PDF, DOCX, Markdown (Ctrl+Shift+E)"),
                             connect_clicked => AppMsg::OpenCompilerDialog,
                         },
 
@@ -2192,7 +2190,7 @@ impl SimpleComponent for App {
                             set_visible: model.vault.is_some(),
                             set_icon_name: "view-dual-symbolic",
                             add_css_class: "flat",
-                            set_tooltip_text: Some("Split View — Panel Referensi Samping (Ctrl+Shift+\\)"),
+                            set_tooltip_text: Some("Split View — Reference panel (Ctrl+Shift+\\)"),
                             #[watch]
                             set_class_active: ("toolbar-toggle-active", model.show_split_view),
                             connect_clicked => AppMsg::ToggleSplitView,
@@ -2202,7 +2200,7 @@ impl SimpleComponent for App {
                             add_css_class: "topbar-control",
                             set_icon_name: "font-x-generic-symbolic",
                             add_css_class: "flat",
-                            set_tooltip_text: Some("Tampilan, Tipografi & Mode Menulis"),
+                            set_tooltip_text: Some("Appearance, typography & writing modes"),
 
                             #[wrap(Some)]
                             set_popover = &gtk::Popover {
@@ -2806,38 +2804,6 @@ impl SimpleComponent for App {
                                         },
                                     },
 
-                                    // 4. Labeled UI Language Footer
-                                    gtk::Box {
-                                        set_orientation: gtk::Orientation::Horizontal,
-                                        set_spacing: 8,
-                                        set_margin_top: 2,
-
-                                        gtk::Label {
-                                            #[watch]
-                                            set_label: model.locale.tr("Bahasa Antarmuka", "Interface Language"),
-                                            set_hexpand: true,
-                                            set_halign: gtk::Align::Start,
-                                            add_css_class: "studio-prop-label",
-                                        },
-
-                                        gtk::Box {
-                                            set_orientation: gtk::Orientation::Horizontal,
-                                            add_css_class: "linked",
-
-                                            gtk::Button {
-                                                set_label: "Indonesia",
-                                                #[watch]
-                                                set_class_active: ("studio-segment-active", model.locale == UiLocale::Id),
-                                                connect_clicked => AppMsg::SetLocale(UiLocale::Id),
-                                            },
-                                            gtk::Button {
-                                                set_label: "English",
-                                                #[watch]
-                                                set_class_active: ("studio-segment-active", model.locale == UiLocale::En),
-                                                connect_clicked => AppMsg::SetLocale(UiLocale::En),
-                                            },
-                                        },
-                                    },
                                     },
                                 },
                             },
@@ -2903,7 +2869,7 @@ impl SimpleComponent for App {
                                 set_label: &format!(
                                     "{} {}  ·  ~{} {}",
                                     format_count(model.active_stats.words, model.locale),
-                                    model.locale.tr("kata", "words"),
+                                    model.locale.tr("words", "words"),
                                     model.active_stats.reading_minutes,
                                     model.locale.tr("mnt", "min"),
                                 ),
@@ -2973,7 +2939,7 @@ impl SimpleComponent for App {
                                             set_icon_name: "emblem-system-symbolic",
                                             add_css_class: "flat",
                                             add_css_class: "compact-icon-btn",
-                                            set_tooltip_text: Some("Pengaturan Buku & Target Proyek"),
+                                            set_tooltip_text: Some("Project & Book Settings"),
                                             connect_clicked => AppMsg::OpenProjectSettingsDialog,
                                         },
 
@@ -2981,7 +2947,7 @@ impl SimpleComponent for App {
                                             set_icon_name: "view-refresh-symbolic",
                                             add_css_class: "flat",
                                             add_css_class: "compact-icon-btn",
-                                            set_tooltip_text: Some("Segarkan berkas & indeks SQLite"),
+                                            set_tooltip_text: Some("Reload vault & SQLite index"),
                                             connect_clicked => AppMsg::ReloadVault,
                                         },
                                     },
@@ -3022,9 +2988,9 @@ impl SimpleComponent for App {
                                             },
 
                                             gtk::MenuButton {
-                                                set_label: "Bab +",
+                                                set_label: "Chapter +",
                                                 add_css_class: "flat",
-                                                set_tooltip_text: Some("Tambah bab baru di akhir naskah"),
+                                                set_tooltip_text: Some("Add a chapter at the end of the manuscript"),
                                                 #[watch]
                                                 set_sensitive: model.vault.is_some(),
                                                 set_popover: Some(&new_chapter_popover),
@@ -3056,7 +3022,7 @@ impl SimpleComponent for App {
                                                 set_icon_name: "list-add-symbolic",
                                                 add_css_class: "flat",
                                                 add_css_class: "compact-icon-btn",
-                                                set_tooltip_text: Some("Tambah catatan karakter, lokasi, atau lore"),
+                                                set_tooltip_text: Some("Add a character, location, or lore note"),
                                                 #[watch]
                                                 set_sensitive: model.vault.is_some(),
                                                 set_popover: Some(&new_lore_popover),
@@ -3448,7 +3414,7 @@ impl SimpleComponent for App {
                                                 set_icon_name: "window-close-symbolic",
                                                 add_css_class: "flat",
                                                 add_css_class: "compact-icon-btn",
-                                                set_tooltip_text: Some("Tutup Split View"),
+                                                set_tooltip_text: Some("Close Split View"),
                                                 connect_clicked => AppMsg::CloseSplitView,
                                             },
                                         },
@@ -3642,7 +3608,7 @@ impl SimpleComponent for App {
                                                         set_label: &format!(
                                                             "{} {}  ·  {} {}  ·  ~{} {}",
                                                             format_count(model.active_stats.words, model.locale),
-                                                            model.locale.tr("kata", "words"),
+                                                            model.locale.tr("words", "words"),
                                                             model.active_stats.paragraphs,
                                                             model.locale.tr("paragraf", "paragraphs"),
                                                             model.active_stats.reading_minutes,
@@ -3668,7 +3634,7 @@ impl SimpleComponent for App {
                                                             },
                                                             gtk::Label {
                                                                 #[watch]
-                                                                set_label: model.locale.tr("Pindahkan ke Trash", "Move to Trash"),
+                                                                set_label: model.locale.tr("Move to Trash", "Move to Trash"),
                                                             },
                                                         },
                                                     },
@@ -3772,7 +3738,7 @@ impl SimpleComponent for App {
                                                             set_icon_name: "emblem-system-symbolic",
                                                             add_css_class: "flat",
                                                             add_css_class: "compact-icon-btn",
-                                                            set_tooltip_text: Some("Atur target kata harian & novel"),
+                                                            set_tooltip_text: Some("Set daily and manuscript word targets"),
                                                             set_popover: Some(&targets_popover),
                                                         },
                                                     },
@@ -3782,7 +3748,7 @@ impl SimpleComponent for App {
                                                         gtk::Label {
                                                             #[watch]
                                                             set_label: model.locale.tr("Penambahan teramati hari ini", "Observed additions today"),
-                                                            set_tooltip_text: Some("Jumlah kenaikan total naskah yang teramati, bukan jumlah tepat semua kata yang diketik."),
+                                                            set_tooltip_text: Some("Observed increases in manuscript word count, not an exact count of all words typed."),
                                                             set_hexpand: true,
                                                             set_halign: gtk::Align::Start,
                                                             add_css_class: "inspector-stat-label",
@@ -3852,9 +3818,9 @@ impl SimpleComponent for App {
 
                                                         gtk::MenuButton {
                                                             #[watch]
-                                                            set_label: model.locale.tr("+ Simpan", "+ Save"),
+                                                            set_label: model.locale.tr("+ Save", "+ Save"),
                                                             add_css_class: "flat",
-                                                            set_tooltip_text: Some("Simpan snapshot versi adegan (Ctrl+Shift+S)"),
+                                                            set_tooltip_text: Some("Save a scene snapshot (Ctrl+Shift+S)"),
                                                             set_popover: Some(&snapshot_popover),
                                                         },
                                                     },
@@ -4071,11 +4037,11 @@ impl SimpleComponent for App {
             content.set_margin_start(12);
             content.set_margin_end(12);
             content.set_width_request(264);
-            let label = gtk::Label::new(Some("Judul Bab Baru"));
+            let label = gtk::Label::new(Some("New Chapter Title"));
             label.set_halign(gtk::Align::Start);
             let entry = gtk::Entry::new();
-            entry.set_placeholder_text(Some("Mis. Perjalanan ke Utara"));
-            let button = gtk::Button::with_label("Buat Bab");
+            entry.set_placeholder_text(Some("e.g. Journey North"));
+            let button = gtk::Button::with_label("Create Chapter");
             button.add_css_class("suggested-action");
             let entry_clone = entry.clone();
             let pop_weak = pop.downgrade();
@@ -4193,7 +4159,7 @@ impl SimpleComponent for App {
             typewriter_mode: false,
             smart_typography: true,
             appearance: EditorAppearance::default(),
-            locale: UiLocale::Id,
+            locale: UiLocale::En,
             theme: AppTheme::System,
             sample_vault_path,
         };
@@ -4230,7 +4196,7 @@ impl SimpleComponent for App {
         match msg {
             AppMsg::RequestOpenVaultDialog => {
                 let dialog = gtk::FileDialog::builder()
-                    .title("Buka Folder Vault Loom")
+                    .title("Open Loom Vault Folder")
                     .modal(true)
                     .build();
                 let tx = sender.input_sender().clone();
@@ -4249,7 +4215,7 @@ impl SimpleComponent for App {
 
             AppMsg::RequestInitVaultDialog => {
                 let dialog = gtk::FileDialog::builder()
-                    .title("Pilih Folder untuk Vault Novel Baru")
+                    .title("Choose a Folder for the New Vault")
                     .modal(true)
                     .build();
                 let tx = sender.input_sender().clone();
@@ -4282,7 +4248,7 @@ impl SimpleComponent for App {
                 let book_title = path
                     .file_name()
                     .and_then(|n| n.to_str())
-                    .unwrap_or("Novel Baru")
+                    .unwrap_or("New Novel")
                     .to_string();
 
                 match Vault::init_new(&path, &book_title) {
@@ -4297,13 +4263,13 @@ impl SimpleComponent for App {
                         self.rebuild_binder_lists(&sender);
                         self.quick_switcher
                             .populate_results(self.vault.as_ref(), "", &sender);
-                        self.notify_toast("Struktur Vault baru berhasil dibuat");
+                        self.notify_toast("New vault created");
                         if let Some(doc) = first_doc {
                             sender.input(AppMsg::OpenDocument(doc));
                         }
                     }
                     Err(err) => {
-                        self.notify_toast(&format!("Gagal membuat Vault: {err}"));
+                        self.notify_toast(&format!("Could not create vault: {err}"));
                     }
                 }
             }
@@ -4325,7 +4291,7 @@ impl SimpleComponent for App {
                         self.vault = Some(vault);
                         self.disk_baselines.clear();
                         self.appearance = loaded_appearance;
-                        self.locale = UiLocale::from_code(&self.appearance.ui_locale);
+                        self.locale = UiLocale::from_code("en");
                         self.apply_all_editor_prefs();
                         self.attach_vault_index_to_editors();
                         self.start_vault_watcher(&sender);
@@ -4347,14 +4313,14 @@ impl SimpleComponent for App {
                         self.rebuild_binder_lists(&sender);
                         self.quick_switcher
                             .populate_results(self.vault.as_ref(), "", &sender);
-                        self.notify_toast(&format!("Vault dibuka: {title}"));
+                        self.notify_toast(&format!("Vault opened: {title}"));
 
                         if let Some(doc) = first_doc {
                             sender.input(AppMsg::OpenDocument(doc));
                         }
                     }
                     Err(err) => {
-                        self.notify_toast(&format!("Gagal membuka Vault: {err}"));
+                        self.notify_toast(&format!("Could not open vault: {err}"));
                     }
                 }
             }
@@ -4373,10 +4339,10 @@ impl SimpleComponent for App {
                                     self.active_file = None;
                                 }
                             }
-                            self.notify_toast("Indeks SQLite & daftar berkas diperbarui");
+                            self.notify_toast("Vault files and SQLite index reloaded");
                         }
                         Err(err) => {
-                            self.notify_toast(&format!("Gagal memuat ulang: {err}"));
+                            self.notify_toast(&format!("Could not reload: {err}"));
                         }
                     }
                 }
@@ -4423,7 +4389,7 @@ impl SimpleComponent for App {
                                 }
                             } else {
                                 self.notify_toast(
-                                    "Berkas aktif dimodifikasi dari luar aplikasi (perubahan lokal dipertahankan)",
+                                    "The active file changed outside Loom (local changes were preserved).",
                                 );
                             }
                         }
@@ -4466,7 +4432,7 @@ impl SimpleComponent for App {
                         self.editor.grab_editor_focus();
                     }
                     Err(err) => {
-                        self.notify_toast(&format!("Gagal membaca berkas: {err}"));
+                        self.notify_toast(&format!("Could not read file: {err}"));
                     }
                 }
             }
@@ -4474,7 +4440,7 @@ impl SimpleComponent for App {
             AppMsg::OpenInSplitView(path) => {
                 if self.active_file.as_deref() == Some(path.as_path())
                     || self.scrivenings.slot_by_path(&path).is_some() {
-                    self.notify_toast("Berkas sudah terbuka di editor utama; pilih referensi lain.");
+                    self.notify_toast("File is already open in the main editor; choose another reference.");
                     return;
                 }
                 if !self.flush_split_document() { return; }
@@ -4498,7 +4464,7 @@ impl SimpleComponent for App {
                         self.show_split_view = true;
                     }
                     Err(err) => {
-                        self.notify_toast(&format!("Gagal membuka di Split View: {err}"));
+                        self.notify_toast(&format!("Could not open in Split View: {err}"));
                     }
                 }
             }
@@ -4579,7 +4545,7 @@ impl SimpleComponent for App {
                         match read_text_file(&scene.path) {
                             Ok(raw) => contents.push(raw),
                             Err(err) => {
-                                self.notify_toast(&format!("Gagal membaca adegan; bab tidak dibuka: {err}"));
+                                self.notify_toast(&format!("Could not read scene; chapter was not opened: {err}"));
                                 return;
                             }
                         }
@@ -4723,19 +4689,19 @@ impl SimpleComponent for App {
 
             AppMsg::SaveConflictCopy { path, original_local, content, output } => {
                 if self.conflict_local_text(&path).as_deref() != Some(original_local.as_str()) {
-                    self.notify_toast("Editor berubah sejak dialog dibuka; buka dialog konflik kembali.");
+                    self.notify_toast("The editor changed since this dialog opened. Open the conflict dialog again.");
                     return;
                 }
                 match loom_core::storage::write_new_file(&output, &content) {
-                    Ok(()) => self.notify_toast(&format!("Salinan pemulihan disimpan: {}", output.display())),
-                    Err(err) => self.notify_toast(&format!("Gagal menyimpan salinan (berkas tidak boleh sudah ada): {err}")),
+                    Ok(()) => self.notify_toast(&format!("Recovery copy saved: {}", output.display())),
+                    Err(err) => self.notify_toast(&format!("Could not save copy (the file must not already exist): {err}")),
                 }
             }
 
             AppMsg::ResolveConflict { path, original_local, disk, merged } => {
                 if self.conflict_local_text(&path).as_deref() != Some(original_local.as_str())
                     || !read_text_file(&path).is_ok_and(|text| text == disk) {
-                    self.notify_toast("Versi lokal atau disk berubah sejak dialog dibuka; coba simpan lagi.");
+                    self.notify_toast("The local or disk version changed since this dialog opened. Try saving again.");
                     return;
                 }
                 let text = merged.as_deref().unwrap_or(&disk);
@@ -4757,12 +4723,12 @@ impl SimpleComponent for App {
                     self.apply_active_metadata_from_vault(&path, &sender);
                 }
                 self.rebuild_backlinks_and_tags();
-                self.notify_toast(if is_merged { "Teks gabungan ada di editor dan belum disimpan. Tekan Ctrl+S." } else { "Versi disk dimuat." });
+                self.notify_toast(if is_merged { "Merged text is in the editor but not saved. Press Ctrl+S." } else { "Disk version loaded." });
             }
 
             AppMsg::SaveNow => {
                 if self.has_any_dirty() && self.flush_all_pending_saves(&sender) {
-                    self.notify_toast("Seluruh perubahan disimpan");
+                    self.notify_toast("All changes saved");
                 }
             }
 
@@ -4829,7 +4795,7 @@ impl SimpleComponent for App {
             AppMsg::RequestRenameChapterFor(chapter) => {
                 if !self.vault.as_ref().is_some_and(|vault| vault.manuscript_chapters().contains(&chapter)) { return; }
                 let dialog = gtk::Window::builder()
-                    .title(self.locale.tr("Ganti Nama Bab", "Rename Chapter"))
+                    .title(self.locale.tr("Rename Chapter", "Rename Chapter"))
                     .transient_for(&self.main_window).modal(true).default_width(360).build();
                 let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
                 content.set_margin_top(16);
@@ -4839,9 +4805,9 @@ impl SimpleComponent for App {
                 let entry = gtk::Entry::new();
                 entry.set_text(&self.chapter_display(&chapter));
                 entry.select_region(0, -1);
-                let save = gtk::Button::with_label(self.locale.tr("Simpan", "Save"));
+                let save = gtk::Button::with_label(self.locale.tr("Save", "Save"));
                 save.add_css_class("suggested-action");
-                let cancel = gtk::Button::with_label(self.locale.tr("Batal", "Cancel"));
+                let cancel = gtk::Button::with_label(self.locale.tr("Cancel", "Cancel"));
                 let dialog_weak = dialog.downgrade();
                 cancel.connect_clicked(move |_| {
                     if let Some(dialog) = dialog_weak.upgrade() { dialog.close(); }
@@ -4889,15 +4855,15 @@ impl SimpleComponent for App {
                         if self.scrivenings_chapter.as_deref() == Some(chapter.as_str()) {
                             sender.input(AppMsg::OpenChapterScrivenings(chapter));
                         }
-                        self.notify_toast(self.locale.tr("Nama bab diperbarui", "Chapter renamed"));
+                        self.notify_toast(self.locale.tr("Chapter renamed", "Chapter renamed"));
                     }
-                    Err(err) => self.notify_toast(&format!("Gagal mengganti nama bab: {err}")),
+                    Err(err) => self.notify_toast(&format!("Could not rename chapter: {err}")),
                 }
             }
 
             AppMsg::RequestSceneInChapter(chapter) => {
                 let dialog = gtk::Window::builder()
-                    .title(format!("Tambah adegan · {}", self.chapter_display(&chapter)))
+                    .title(format!("Add scene · {}", self.chapter_display(&chapter)))
                     .transient_for(&self.main_window)
                     .modal(true)
                     .default_width(320)
@@ -4908,10 +4874,10 @@ impl SimpleComponent for App {
                 content.set_margin_start(16);
                 content.set_margin_end(16);
                 let entry = gtk::Entry::new();
-                entry.set_placeholder_text(Some("Judul adegan"));
-                let button = gtk::Button::with_label(self.locale.tr("Buat Adegan", "Create Scene"));
+                entry.set_placeholder_text(Some("Scene title"));
+                let button = gtk::Button::with_label(self.locale.tr("Create Scene", "Create Scene"));
                 button.add_css_class("suggested-action");
-                let cancel = gtk::Button::with_label(self.locale.tr("Batal", "Cancel"));
+                let cancel = gtk::Button::with_label(self.locale.tr("Cancel", "Cancel"));
                 let dialog_weak = dialog.downgrade();
                 cancel.connect_clicked(move |_| {
                     if let Some(dialog) = dialog_weak.upgrade() {
@@ -4960,10 +4926,10 @@ impl SimpleComponent for App {
                         self.attach_vault_index_to_editors();
                         self.rebuild_binder_lists(&sender);
                         self.quick_switcher.populate_results(self.vault.as_ref(), "", &sender);
-                        self.notify_toast("Bab baru dibuat di akhir naskah");
+                        self.notify_toast("Chapter added to the end of the manuscript");
                         sender.input(AppMsg::OpenDocument(new_path));
                     }
-                    Err(err) => self.notify_toast(&format!("Gagal membuat bab: {err}")),
+                    Err(err) => self.notify_toast(&format!("Could not create chapter: {err}")),
                 }
             }
 
@@ -4979,11 +4945,11 @@ impl SimpleComponent for App {
                         self.rebuild_binder_lists(&sender);
                         self.quick_switcher
                             .populate_results(self.vault.as_ref(), "", &sender);
-                        self.notify_toast("Adegan baru dibuat");
+                        self.notify_toast("Scene created");
                         sender.input(AppMsg::OpenDocument(new_path));
                     }
                     Err(err) => {
-                        self.notify_toast(&format!("Gagal membuat adegan: {err}"));
+                        self.notify_toast(&format!("Could not create scene: {err}"));
                     }
                 }
             }
@@ -5000,11 +4966,11 @@ impl SimpleComponent for App {
                         self.rebuild_binder_lists(&sender);
                         self.quick_switcher
                             .populate_results(self.vault.as_ref(), "", &sender);
-                        self.notify_toast("Catatan worldbuilding dibuat");
+                        self.notify_toast("Worldbuilding note created");
                         sender.input(AppMsg::OpenDocument(new_path));
                     }
                     Err(err) => {
-                        self.notify_toast(&format!("Gagal membuat catatan: {err}"));
+                        self.notify_toast(&format!("Could not create note: {err}"));
                     }
                 }
             }
@@ -5066,7 +5032,7 @@ impl SimpleComponent for App {
                         }
                     }
                     Err(err) => {
-                        self.notify_toast(&format!("Gagal membuat catatan: {err}"));
+                        self.notify_toast(&format!("Could not create note: {err}"));
                     }
                 }
             }
@@ -5088,13 +5054,13 @@ impl SimpleComponent for App {
                             sender.input(AppMsg::OpenChapterScrivenings(ch));
                         }
                         self.notify_toast(self.locale.tr(
-                            "Urutan adegan disimpan di .loom/project.toml",
+                            "Scene order saved in .loom/project.toml",
                             "Scene order saved to .loom/project.toml",
                         ));
                     }
                     Ok(false) => {}
                     Err(err) => {
-                        self.notify_toast(&format!("Gagal mengubah urutan: {err}"));
+                        self.notify_toast(&format!("Could not reorder: {err}"));
                     }
                 }
             }
@@ -5125,17 +5091,17 @@ impl SimpleComponent for App {
 
             AppMsg::ConfirmTrashEntry(path) => {
                 let Some(entry) = self.vault.as_ref().and_then(|v| v.entry_by_path(&path)) else { return; };
-                let title = format!("Pindahkan ‘{}’ ke Trash?", entry.display_title);
+                let title = format!("Move ‘{}’ to Trash?", entry.display_title);
                 confirm_trash(&self.main_window, &title,
-                    "Berkas dapat dipulihkan melalui Trash di bagian bawah Binder.",
-                    "Pindahkan ke Trash", AppMsg::TrashEntry(path), &sender);
+                    "The file can be restored from Trash at the bottom of the Binder.",
+                    "Move to Trash", AppMsg::TrashEntry(path), &sender);
             }
 
             AppMsg::ConfirmTrashChapter(chapter) => {
                 let count = self.vault.as_ref().map(|v| v.scenes_in_chapter(&chapter).len()).unwrap_or(0);
-                let title = format!("Hapus bab ‘{}’?", self.chapter_display(&chapter));
-                let description = format!("{count} adegan akan dipindahkan ke Trash dan dapat dipulihkan satu per satu. Berkas lain di folder tidak dihapus.");
-                confirm_trash(&self.main_window, &title, &description, "Pindahkan ke Trash", AppMsg::TrashChapter(chapter), &sender);
+                let title = format!("Delete chapter ‘{}’?", self.chapter_display(&chapter));
+                let description = format!("{count} scenes will be moved to Trash and can be restored individually. Other files in the folder will not be deleted.");
+                confirm_trash(&self.main_window, &title, &description, "Move to Trash", AppMsg::TrashChapter(chapter), &sender);
             }
 
             AppMsg::TrashEntry(target) => {
@@ -5146,9 +5112,9 @@ impl SimpleComponent for App {
                 match vault.move_entry_to_trash(&target) {
                     Ok(rec) => {
                         self.after_trash(&[target], &sender);
-                        self.notify_toast(&format!("Dipindahkan ke Trash: {}", rec.title));
+                        self.notify_toast(&format!("Moved to Trash: {}", rec.title));
                     }
-                    Err(err) => self.notify_toast(&format!("Gagal memindahkan ke Trash: {err}")),
+                    Err(err) => self.notify_toast(&format!("Could not move to Trash: {err}")),
                 }
             }
 
@@ -5165,7 +5131,7 @@ impl SimpleComponent for App {
                     Err(err) => {
                         let missing: Vec<_> = paths.into_iter().filter(|path| !path.exists()).collect();
                         self.after_trash(&missing, &sender);
-                        self.notify_toast(&format!("Gagal memindahkan bab ke Trash: {err}"));
+                        self.notify_toast(&format!("Could not move chapter to Trash: {err}"));
                     }
                 }
             }
@@ -5173,10 +5139,10 @@ impl SimpleComponent for App {
             AppMsg::ConfirmPermanentDelete(id) => {
                 let Some(vault) = &self.vault else { return; };
                 let Some(record) = vault.list_trash().ok().and_then(|items| items.into_iter().find(|item| item.id == id)) else { return; };
-                let title = format!("Hapus ‘{}’ selamanya?", record.title);
+                let title = format!("Permanently delete ‘{}’?", record.title);
                 confirm_trash(&self.main_window, &title,
-                    "Berkas akan dihapus permanen dan tidak dapat dipulihkan dari Trash.",
-                    "Hapus Selamanya", AppMsg::PermanentDelete(id), &sender);
+                    "The file will be permanently deleted and cannot be restored from Trash.",
+                    "Delete Permanently", AppMsg::PermanentDelete(id), &sender);
             }
 
             AppMsg::PermanentDelete(id) => {
@@ -5184,11 +5150,11 @@ impl SimpleComponent for App {
                 match vault.permanently_delete_from_trash(&id) {
                     Ok(()) => {
                         self.rebuild_trash_list();
-                        self.notify_toast("Berkas dihapus selamanya dari Trash");
+                        self.notify_toast("File permanently deleted from Trash");
                     }
                     Err(err) => {
                         self.rebuild_trash_list();
-                        self.notify_toast(&format!("Gagal memperbarui Trash: {err}"));
+                        self.notify_toast(&format!("Could not update Trash: {err}"));
                     }
                 }
             }
@@ -5205,11 +5171,11 @@ impl SimpleComponent for App {
                 match res {
                     Ok(restored_path) => {
                         self.rebuild_binder_lists(&sender);
-                        self.notify_toast("Berkas berhasil dipulihkan dari Trash");
+                        self.notify_toast("File restored from Trash");
                         sender.input(AppMsg::OpenDocument(restored_path));
                     }
                     Err(err) => {
-                        self.notify_toast(&format!("Gagal memulihkan dari Trash: {err}"));
+                        self.notify_toast(&format!("Could not restore from Trash: {err}"));
                     }
                 }
             }
@@ -5225,14 +5191,14 @@ impl SimpleComponent for App {
                 };
 
                 if let Some(vault) = &mut self.vault {
-                    let label = opt_label.unwrap_or_else(|| "Snapshot Manual".to_string());
+                    let label = opt_label.unwrap_or_else(|| "Manual Snapshot".to_string());
                     match vault.take_snapshot(&active_path, &content, label) {
                         Ok(rec) => {
                             self.rebuild_snapshots_list();
-                            self.notify_toast(&format!("Snapshot disimpan: {}", rec.label));
+                            self.notify_toast(&format!("Snapshot saved: {}", rec.label));
                         }
                         Err(err) => {
-                            self.notify_toast(&format!("Gagal membuat snapshot: {err}"));
+                            self.notify_toast(&format!("Could not create snapshot: {err}"));
                         }
                     }
                 }
@@ -5264,10 +5230,10 @@ impl SimpleComponent for App {
                         }
                         self.apply_active_metadata_from_vault(&active_path, &sender);
                         self.sync_binder_item_meta_for(&active_path);
-                        self.notify_toast("Snapshot dipulihkan (versi sebelumnya telah di-backup)");
+                        self.notify_toast("Snapshot restored (previous version backed up)");
                     }
                     Err(err) => {
-                        self.notify_toast(&format!("Gagal memulihkan snapshot: {err}"));
+                        self.notify_toast(&format!("Could not restore snapshot: {err}"));
                     }
                 }
             }
@@ -5279,10 +5245,10 @@ impl SimpleComponent for App {
                 if let Some(vault) = &mut self.vault {
                     match vault.update_writing_targets(daily_words, manuscript_words) {
                         Ok(()) => {
-                            self.notify_toast("Target penulisan diperbarui");
+                            self.notify_toast("Writing targets updated");
                         }
                         Err(err) => {
-                            self.notify_toast(&format!("Gagal menyimpan target: {err}"));
+                            self.notify_toast(&format!("Could not save targets: {err}"));
                         }
                     }
                 }
@@ -5416,7 +5382,7 @@ impl SimpleComponent for App {
                     return;
                 };
                 if self.disk_baselines.get(&path).is_some_and(|baseline| baseline != &raw) {
-                    self.notify_toast("Berkas berubah di luar Loom; perubahan sinopsis dibatalkan.");
+                    self.notify_toast("File changed outside Loom; synopsis update cancelled.");
                     return;
                 }
                 let opt_syn = non_empty_trimmed(&synopsis);
@@ -5476,13 +5442,13 @@ impl SimpleComponent for App {
                     match vault.config.save(&vault.root) {
                         Ok(()) => {
                             let msg = self.locale.tr(
-                                "Pengaturan proyek & metadata buku disimpan",
+                                "Project settings and book metadata saved",
                                 "Project settings & book metadata saved",
                             );
                             self.notify_toast(msg);
                         }
                         Err(err) => {
-                            self.notify_toast(&format!("Gagal menyimpan pengaturan: {err}"));
+                            self.notify_toast(&format!("Could not save settings: {err}"));
                         }
                     }
                 }
@@ -5550,7 +5516,7 @@ impl SimpleComponent for App {
                             .output_path
                             .file_name()
                             .and_then(|n| n.to_str())
-                            .unwrap_or("berkas");
+                            .unwrap_or("file");
                         let msg = match self.locale {
                             UiLocale::Id => format!(
                                 "Ekspor berhasil ({} bab, {} adegan, {} kata) → {}",
@@ -5570,7 +5536,7 @@ impl SimpleComponent for App {
                         self.notify_toast(&msg);
                     }
                     Err(err) => {
-                        self.notify_toast(&format!("Gagal mengekspor naskah: {err}"));
+                        self.notify_toast(&format!("Could not export manuscript: {err}"));
                     }
                 }
             }
@@ -5599,17 +5565,6 @@ impl SimpleComponent for App {
                 self.appearance.line_spacing_px = px;
                 self.apply_all_editor_prefs();
                 self.persist_appearance();
-            }
-
-            AppMsg::SetLocale(locale) => {
-                self.locale = locale;
-                self.persist_appearance();
-                self.refresh_corkboard_if_open(&sender);
-                let msg = locale.tr(
-                    "Bahasa antarmuka diubah ke Bahasa Indonesia",
-                    "UI language switched to English",
-                );
-                self.notify_toast(msg);
             }
 
             AppMsg::ShowEditorView => {

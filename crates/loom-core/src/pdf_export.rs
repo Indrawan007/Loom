@@ -301,7 +301,7 @@ pub fn render_native_pdf_bytes(book: &CompiledBook) -> Result<Vec<u8>> {
         if !matches!(ch, '\n' | '\r' | '\t' | '€' | '…' | '‘' | '’' | '“' | '”' | '•' | '✦' | '❦' | '–' | '—')
             && !((' '..='~').contains(&ch) || ('\u{00a0}'..='\u{00ff}').contains(&ch)) {
             return Err(crate::error::LoomError::Export(format!(
-                "PDF bawaan tidak mendukung karakter ‘{ch}’. Instal Typst untuk ekspor Unicode."
+                "The built-in PDF renderer does not support ‘{ch}’. Install Typst for Unicode export."
             )));
         }
     }

@@ -41,7 +41,7 @@ impl FrontmatterPropertiesBar {
         let inner_card = gtk::Box::new(gtk::Orientation::Vertical, 6);
 
         let header = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        let toggle_btn = gtk::Button::with_label("▸ Properti");
+        let toggle_btn = gtk::Button::with_label("▸ Properties");
         toggle_btn.add_css_class("flat");
         toggle_btn.add_css_class("frontmatter-summary-btn");
         toggle_btn.set_halign(gtk::Align::Start);
@@ -58,7 +58,7 @@ impl FrontmatterPropertiesBar {
         add_btn.add_css_class("compact-icon-btn");
         add_btn.set_valign(gtk::Align::Center);
         add_btn.set_tooltip_text(Some(
-            "Tambah atribut YAML Frontmatter (mis. peran, usia, lokasi)",
+            "Add a YAML frontmatter property (e.g. role, age, location)",
         ));
 
         header.append(&toggle_btn);
@@ -216,7 +216,7 @@ impl FrontmatterPropertiesBar {
             del_btn.add_css_class("flat");
             del_btn.add_css_class("compact-icon-btn");
             del_btn.set_valign(gtk::Align::Center);
-            del_btn.set_tooltip_text(Some("Hapus properti ini"));
+            del_btn.set_tooltip_text(Some("Delete this property"));
             {
                 let tx = sender.input_sender().clone();
                 let k = key.clone();
@@ -238,13 +238,13 @@ fn format_toggle_label(expanded: bool, count: usize, preview: &str) -> String {
         return String::new();
     }
     if expanded {
-        format!("▾ {count} properti")
+        format!("▾ {count} properties")
     } else if preview.is_empty() {
-        format!("▸ {count} properti")
+        format!("▸ {count} properties")
     } else {
         let short: String = preview.chars().take(68).collect();
         let suffix = if preview.chars().count() > 68 { "…" } else { "" };
-        format!("▸ {count} properti  ·  {short}{suffix}")
+        format!("▸ {count} properties  ·  {short}{suffix}")
     }
 }
 
@@ -258,12 +258,12 @@ fn build_add_property_popover(sender: &ComponentSender<App>) -> gtk::Popover {
     vbox.set_width_request(240);
 
     let key_entry = gtk::Entry::new();
-    key_entry.set_placeholder_text(Some("Atribut (mis. peran / lokasi)"));
+    key_entry.set_placeholder_text(Some("Property (e.g. role / location)"));
 
     let val_entry = gtk::Entry::new();
-    val_entry.set_placeholder_text(Some("Nilai (mis. Dermaga Tujuh)"));
+    val_entry.set_placeholder_text(Some("Value (e.g. North Harbor)"));
 
-    let add_btn = gtk::Button::with_label("Tambah Properti");
+    let add_btn = gtk::Button::with_label("Add Property");
     add_btn.add_css_class("suggested-action");
 
     {

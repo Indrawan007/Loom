@@ -120,7 +120,7 @@ impl Vault {
     pub fn init_new(root: impl AsRef<Path>, book_title: &str) -> Result<Self> {
         let root_path = root.as_ref();
         if root_path.join(LOOM_DIR_NAME).join("project.toml").exists() {
-            return Err(LoomError::Io { path: root_path.to_path_buf(), source: std::io::Error::new(std::io::ErrorKind::AlreadyExists, "Vault sudah memiliki konfigurasi proyek") });
+            return Err(LoomError::Io { path: root_path.to_path_buf(), source: std::io::Error::new(std::io::ErrorKind::AlreadyExists, "Vault already has a project configuration") });
         }
         fs::create_dir_all(root_path).map_err(|source| LoomError::Io {
             path: root_path.to_path_buf(),

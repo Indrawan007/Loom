@@ -92,7 +92,7 @@ impl FactoryComponent for BinderItem {
                     add_css_class: "flat",
                     add_css_class: "chapter-header-btn",
                     set_hexpand: true,
-                    set_tooltip_text: Some("Buka bab dalam Scrivenings · F2 untuk mengganti nama"),
+                    set_tooltip_text: Some("Open chapter in Scrivenings · F2 to rename"),
                     connect_clicked => BinderItemMsg::ChapterHeaderClicked,
                     add_controller = gtk::EventControllerKey {
                         connect_key_pressed[sender] => move |_, key, _, _| {
@@ -130,7 +130,7 @@ impl FactoryComponent for BinderItem {
                     add_css_class: "flat",
                     add_css_class: "compact-icon-btn",
                     set_valign: gtk::Align::Center,
-                    set_tooltip_text: Some("Tambah adegan ke bab ini"),
+                    set_tooltip_text: Some("Add a scene to this chapter"),
                     connect_clicked => BinderItemMsg::AddSceneClicked,
                 },
 
@@ -139,7 +139,7 @@ impl FactoryComponent for BinderItem {
                     add_css_class: "flat",
                     add_css_class: "compact-icon-btn",
                     set_valign: gtk::Align::Center,
-                    set_tooltip_text: Some("Ganti nama bab"),
+                    set_tooltip_text: Some("Rename chapter"),
                     connect_clicked => BinderItemMsg::RenameChapterClicked,
                 },
 
@@ -148,7 +148,7 @@ impl FactoryComponent for BinderItem {
                     add_css_class: "flat",
                     add_css_class: "compact-icon-btn",
                     set_valign: gtk::Align::Center,
-                    set_tooltip_text: Some("Hapus bab (pindahkan semua adegan ke Trash)"),
+                    set_tooltip_text: Some("Delete chapter (move scenes to Trash)"),
                     connect_clicked => BinderItemMsg::DeleteChapterClicked,
                 },
 
@@ -157,7 +157,7 @@ impl FactoryComponent for BinderItem {
                     add_css_class: "flat",
                     add_css_class: "compact-icon-btn",
                     set_valign: gtk::Align::Center,
-                    set_tooltip_text: Some("Buka bab ini di Corkboard"),
+                    set_tooltip_text: Some("Open chapter in Corkboard"),
                     connect_clicked => BinderItemMsg::ChapterCorkboardClicked,
                 },
             },
@@ -246,7 +246,7 @@ impl FactoryComponent for BinderItem {
                             #[watch]
                             set_label: &format!("{}", self.words),
                             add_css_class: "word-pill",
-                            set_tooltip_text: Some("Jumlah kata"),
+                            set_tooltip_text: Some("Word count"),
                         },
                     },
                 },
@@ -258,7 +258,7 @@ impl FactoryComponent for BinderItem {
                     add_css_class: "flat",
                     add_css_class: "compact-icon-btn",
                     set_valign: gtk::Align::Center,
-                    set_tooltip_text: Some("Hapus adegan (pindahkan ke Trash)"),
+                    set_tooltip_text: Some("Delete scene (move to Trash)"),
                     connect_clicked => BinderItemMsg::DeleteSceneClicked,
                 },
 
@@ -269,7 +269,7 @@ impl FactoryComponent for BinderItem {
                     add_css_class: "flat",
                     add_css_class: "compact-icon-btn",
                     set_valign: gtk::Align::Center,
-                    set_tooltip_text: Some("Geser adegan ke atas"),
+                    set_tooltip_text: Some("Move scene up"),
                     connect_clicked => BinderItemMsg::MoveUpClicked,
                 },
 
@@ -280,7 +280,7 @@ impl FactoryComponent for BinderItem {
                     add_css_class: "flat",
                     add_css_class: "compact-icon-btn",
                     set_valign: gtk::Align::Center,
-                    set_tooltip_text: Some("Geser adegan ke bawah"),
+                    set_tooltip_text: Some("Move scene down"),
                     connect_clicked => BinderItemMsg::MoveDownClicked,
                 },
             },

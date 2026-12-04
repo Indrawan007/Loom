@@ -608,22 +608,13 @@ impl App {
         );
         self.typography_css.load_from_string(&css);
 
-        // Adjust horizontal & top margins cleanly according to column width and Zen Mode
-        let base_side_margin = match self.appearance.max_line_width_px {
-            w if w <= 640 => 92,
-            w if w >= 900 => 28,
-            _ => 52,
-        };
-        let side_margin = if self.distraction_free {
-            base_side_margin + 132
-        } else {
-            base_side_margin
-        };
+        // The surrounding Clamp sets the maximum prose width; fixed padding keeps
+        // the text comfortable on narrow windows without expanding on wide screens.
         let top_margin = if self.distraction_free { 56 } else { 32 };
         self.editor.view.set_top_margin(top_margin);
-        self.editor.view.set_left_margin(side_margin);
-        self.editor.view.set_right_margin(side_margin);
-        self.frontmatter_bar.set_horizontal_margin(side_margin);
+        self.editor.view.set_left_margin(40);
+        self.editor.view.set_right_margin(40);
+        self.frontmatter_bar.set_horizontal_margin(40);
     }
 
     fn persist_appearance(&mut self) {
@@ -3367,17 +3358,30 @@ impl SimpleComponent for App {
                                             set_hexpand: true,
                                             set_vexpand: true,
 
-                                            gtk::Box {
+                                            adw::Clamp {
                                                 #[watch]
                                                 set_visible: !model.distraction_free,
-                                                #[local_ref]
-                                                frontmatter_props_widget -> gtk::Box {},
+                                                #[watch]
+                                                set_maximum_size: model.appearance.max_line_width_px.clamp(400, 1200) as i32 + 80,
+                                                set_tightening_threshold: 0,
+                                                #[wrap(Some)]
+                                                set_child = &gtk::Box {
+                                                    #[local_ref]
+                                                    frontmatter_props_widget -> gtk::Box {},
+                                                },
                                             },
 
                                             gtk::ScrolledWindow {
                                                 set_hexpand: true,
                                                 set_vexpand: true,
-                                                set_child: Some(source_view),
+                                                set_hscrollbar_policy: gtk::PolicyType::Never,
+                                                #[wrap(Some)]
+                                                set_child = &adw::Clamp {
+                                                    #[watch]
+                                                    set_maximum_size: model.appearance.max_line_width_px.clamp(400, 1200) as i32 + 80,
+                                                    set_tightening_threshold: 0,
+                                                    set_child: Some(source_view),
+                                                },
                                             },
                                         },
 
@@ -3387,7 +3391,14 @@ impl SimpleComponent for App {
                                             set_visible: model.center_state() == CenterState::Scrivenings,
                                             set_hexpand: true,
                                             set_vexpand: true,
-                                            set_child: Some(scrivenings_container),
+                                            set_hscrollbar_policy: gtk::PolicyType::Never,
+                                            #[wrap(Some)]
+                                            set_child = &adw::Clamp {
+                                                #[watch]
+                                                set_maximum_size: model.appearance.max_line_width_px.clamp(400, 1200) as i32 + 80,
+                                                set_tightening_threshold: 0,
+                                                set_child: Some(scrivenings_container),
+                                            },
                                         },
 
                                         // State E: Tactile Corkboard

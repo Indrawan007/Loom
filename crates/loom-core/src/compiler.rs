@@ -128,6 +128,7 @@ pub struct InlineRun {
     pub text: String,
     pub bold: bool,
     pub italic: bool,
+    pub underline: bool,
     pub strike: bool,
     pub code: bool,
 }
@@ -209,7 +210,8 @@ pub fn compile_vault(vault: &Vault, options: &CompileOptions) -> Result<Compiled
         } else {
             chapters.push(CompiledChapter {
                 raw_group: entry.group.clone(),
-                title: humanize_chapter_folder(&entry.group),
+                title: vault.config.binder.chapter_titles.get(&entry.group)
+                    .cloned().unwrap_or_else(|| humanize_chapter_folder(&entry.group)),
                 words: scene.words,
                 scenes: vec![scene],
             });
@@ -498,6 +500,7 @@ fn parse_markdown_blocks(clean_md: &str) -> Vec<CompiledBlock> {
 
     let mut bold = 0u32;
     let mut italic = 0u32;
+    let mut underline = 0u32;
     let mut strike = 0u32;
     let mut current_runs: Vec<InlineRun> = Vec::new();
 
@@ -523,7 +526,11 @@ fn parse_markdown_blocks(clean_md: &str) -> Vec<CompiledBlock> {
                     if !in_blockquote {
                         current_runs.clear();
                     } else if !current_runs.is_empty() {
-                        push_run(&mut current_runs, " ", bold > 0, italic > 0, strike > 0, false);
+                        push_run(
+                            &mut current_runs,
+                            " ",
+                            (bold > 0, italic > 0, underline > 0, strike > 0, false),
+                        );
                     }
                 }
                 Tag::CodeBlock(_) => {
@@ -546,6 +553,7 @@ fn parse_markdown_blocks(clean_md: &str) -> Vec<CompiledBlock> {
                 }
                 TagEnd::Paragraph => {
                     in_paragraph = false;
+                    underline = 0;
                     if !in_blockquote && !current_runs.is_empty() {
                         blocks.push(CompiledBlock::Paragraph {
                             runs: std::mem::take(&mut current_runs),
@@ -554,6 +562,7 @@ fn parse_markdown_blocks(clean_md: &str) -> Vec<CompiledBlock> {
                 }
                 TagEnd::BlockQuote(_) => {
                     in_blockquote = false;
+                    underline = 0;
                     if !current_runs.is_empty() {
                         blocks.push(CompiledBlock::BlockQuote {
                             runs: std::mem::take(&mut current_runs),
@@ -572,6 +581,13 @@ fn parse_markdown_blocks(clean_md: &str) -> Vec<CompiledBlock> {
                 TagEnd::Strikethrough => strike = strike.saturating_sub(1),
                 _ => {}
             },
+            Event::InlineHtml(html) => {
+                if html.eq_ignore_ascii_case("<u>") {
+                    underline += 1;
+                } else if html.eq_ignore_ascii_case("</u>") {
+                    underline = underline.saturating_sub(1);
+                }
+            }
             Event::Text(text) => {
                 if in_heading.is_some() {
                     heading_text.push_str(&text);
@@ -581,10 +597,7 @@ fn parse_markdown_blocks(clean_md: &str) -> Vec<CompiledBlock> {
                     push_run(
                         &mut current_runs,
                         &text,
-                        bold > 0,
-                        italic > 0,
-                        strike > 0,
-                        false,
+                        (bold > 0, italic > 0, underline > 0, strike > 0, false),
                     );
                 }
             }
@@ -592,14 +605,22 @@ fn parse_markdown_blocks(clean_md: &str) -> Vec<CompiledBlock> {
                 if in_heading.is_some() {
                     heading_text.push_str(&code);
                 } else if in_paragraph || in_blockquote {
-                    push_run(&mut current_runs, &code, bold > 0, italic > 0, strike > 0, true);
+                    push_run(
+                        &mut current_runs,
+                        &code,
+                        (bold > 0, italic > 0, underline > 0, strike > 0, true),
+                    );
                 }
             }
             Event::SoftBreak | Event::HardBreak => {
                 if in_heading.is_some() {
                     heading_text.push(' ');
                 } else if in_paragraph || in_blockquote {
-                    push_run(&mut current_runs, " ", bold > 0, italic > 0, strike > 0, false);
+                    push_run(
+                        &mut current_runs,
+                        " ",
+                        (bold > 0, italic > 0, underline > 0, strike > 0, false),
+                    );
                 }
             }
             Event::Rule => {
@@ -615,16 +636,19 @@ fn parse_markdown_blocks(clean_md: &str) -> Vec<CompiledBlock> {
 fn push_run(
     runs: &mut Vec<InlineRun>,
     text: &str,
-    bold: bool,
-    italic: bool,
-    strike: bool,
-    code: bool,
+    styles: (bool, bool, bool, bool, bool),
 ) {
+    let (bold, italic, underline, strike, code) = styles;
     if text.is_empty() {
         return;
     }
     if let Some(last) = runs.last_mut() {
-        if last.bold == bold && last.italic == italic && last.strike == strike && last.code == code {
+        if last.bold == bold
+            && last.italic == italic
+            && last.underline == underline
+            && last.strike == strike
+            && last.code == code
+        {
             last.text.push_str(text);
             return;
         }
@@ -633,6 +657,7 @@ fn push_run(
         text: text.to_string(),
         bold,
         italic,
+        underline,
         strike,
         code,
     });
@@ -841,11 +866,16 @@ fn runs_to_typst(runs: &[InlineRun]) -> String {
             continue;
         }
         let escaped = escape_typst_markup(&r.text);
-        match (r.bold, r.italic) {
-            (true, true) => s.push_str(&format!("*_ {escaped} _*")),
-            (true, false) => s.push_str(&format!("*{escaped}*")),
-            (false, true) => s.push_str(&format!("_{escaped}_")),
-            (false, false) => s.push_str(&escaped),
+        let base = match (r.bold, r.italic) {
+            (true, true) => format!("*_ {escaped} _*"),
+            (true, false) => format!("*{escaped}*"),
+            (false, true) => format!("_{escaped}_"),
+            (false, false) => escaped,
+        };
+        if r.underline {
+            s.push_str(&format!("#underline[{base}]"));
+        } else {
+            s.push_str(&base);
         }
     }
     s
@@ -1090,6 +1120,9 @@ fn runs_to_xhtml(runs: &[InlineRun]) -> String {
         }
         if r.strike {
             piece = format!("<del>{piece}</del>");
+        }
+        if r.underline {
+            piece = format!("<u>{piece}</u>");
         }
         if r.italic {
             piece = format!("<em>{piece}</em>");
@@ -1475,6 +1508,9 @@ fn docx_run_from_inline(
     if r.italic || force_italic {
         run = run.italic();
     }
+    if r.underline {
+        run = run.underline("single");
+    }
     if r.strike {
         run = run.strike();
     }
@@ -1485,6 +1521,19 @@ fn docx_run_from_inline(
 mod tests {
     use super::*;
     use crate::storage::write_atomic;
+
+    #[test]
+    fn native_pdf_rejects_unsupported_unicode_instead_of_corrupting_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut vault = Vault::init_new(dir.path(), "Unicode").unwrap();
+        let scene = vault.create_scene(Some("Bab-01"), "Cerita").unwrap();
+        std::fs::write(scene, "Cerita 漢字").unwrap();
+        vault.reload().unwrap();
+        let options = CompileOptions::from_vault(&vault);
+        let book = compile_vault(&vault, &options).unwrap();
+        let err = crate::pdf_export::render_native_pdf_bytes(&book).unwrap_err();
+        assert!(err.to_string().contains("Typst"));
+    }
 
     #[test]
     fn cleans_wikilinks_aliases_hashtags_and_author_notes() {

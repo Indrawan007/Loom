@@ -149,6 +149,12 @@ pub struct BinderOrder {
     /// Ordered ULIDs / relative paths of scenes when customized via Drag-and-Drop.
     #[serde(default)]
     pub manuscript_order: Vec<String>,
+    /// Chapter folder names in Binder order.
+    #[serde(default)]
+    pub chapter_order: Vec<String>,
+    /// Display names keyed by the original chapter folder, without moving scene files.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub chapter_titles: std::collections::BTreeMap<String, String>,
 }
 
 impl ProjectConfig {

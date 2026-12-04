@@ -21,6 +21,8 @@ pub fn install_window_shortcuts(window: &impl IsA<gtk::Widget>, sender: &Compone
         ("<Control>m", AppMsg::ToggleLivePreview),
         ("<Control><Shift>backslash", AppMsg::ToggleSplitView),
         ("<Control><Shift>d", AppMsg::ToggleDistractionFree),
+        ("F11", AppMsg::ToggleDistractionFree),
+        ("F2", AppMsg::RequestRenameChapter),
         ("<Control><Shift>f", AppMsg::ToggleFocusMode),
         ("<Control><Shift>t", AppMsg::ToggleTypewriterMode),
         ("<Control>backslash", AppMsg::ToggleBinder),
@@ -41,4 +43,18 @@ pub fn install_window_shortcuts(window: &impl IsA<gtk::Widget>, sender: &Compone
     }
 
     window.add_controller(controller);
+
+    // Bubble-phase Escape shortcut to exit pure Zen Mode cleanly without interfering with popovers
+    let esc_controller = gtk::ShortcutController::new();
+    esc_controller.set_scope(gtk::ShortcutScope::Managed);
+    esc_controller.set_propagation_phase(gtk::PropagationPhase::Bubble);
+    if let Some(esc_trigger) = gtk::ShortcutTrigger::parse_string("Escape") {
+        let tx = sender.input_sender().clone();
+        let esc_action = gtk::CallbackAction::new(move |_, _| {
+            let _ = tx.send(AppMsg::ExitZenMode);
+            glib::Propagation::Proceed
+        });
+        esc_controller.add_shortcut(gtk::Shortcut::new(Some(esc_trigger), Some(esc_action)));
+    }
+    window.add_controller(esc_controller);
 }

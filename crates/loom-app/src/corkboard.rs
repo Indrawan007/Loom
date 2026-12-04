@@ -11,7 +11,7 @@ use relm4::gtk::prelude::*;
 use relm4::ComponentSender;
 
 use crate::app::{App, AppMsg};
-use crate::i18n::UiLocale;
+use crate::i18n::{format_count, humanize_group_name, UiLocale};
 
 const CORKBOARD_DND_PREFIX: &str = "LOOM_CORKBOARD:";
 
@@ -34,23 +34,18 @@ impl std::fmt::Debug for CorkboardView {
 
 impl CorkboardView {
     pub fn new(sender: &ComponentSender<App>) -> Self {
-        let container = gtk::Box::new(gtk::Orientation::Vertical, 12);
+        let container = gtk::Box::new(gtk::Orientation::Vertical, 8);
         container.set_hexpand(true);
         container.set_vexpand(true);
+        container.add_css_class("center-canvas");
 
-        // Top toolbar banner
+        // Minimal top filter bar
         let toolbar = gtk::Box::new(gtk::Orientation::Horizontal, 10);
         toolbar.add_css_class("corkboard-toolbar");
-        toolbar.set_margin_top(14);
-        toolbar.set_margin_start(24);
-        toolbar.set_margin_end(24);
-
-        let icon = gtk::Image::from_icon_name("view-grid-symbolic");
-        toolbar.append(&icon);
 
         let chapters_cache: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
-        let filter_dropdown = gtk::DropDown::from_strings(&["Semua Bab (Seluruh Naskah)"]);
-        filter_dropdown.set_tooltip_text(Some("Saring kartu adegan berdasarkan Bab"));
+        let filter_dropdown = gtk::DropDown::from_strings(&["Entire Manuscript"]);
+        filter_dropdown.set_tooltip_text(Some("Filter scene cards by chapter"));
 
         let filter_sig = {
             let tx = sender.input_sender().clone();
@@ -67,13 +62,13 @@ impl CorkboardView {
         };
         toolbar.append(&filter_dropdown);
 
-        let summary_label = gtk::Label::new(Some("0 adegan • 0 kata"));
+        let summary_label = gtk::Label::new(Some("0 scenes"));
         summary_label.add_css_class("word-pill");
         summary_label.set_hexpand(true);
         summary_label.set_halign(gtk::Align::Start);
         toolbar.append(&summary_label);
 
-        let scrivenings_btn = gtk::Button::with_label("📖 Buka Scrivenings");
+        let scrivenings_btn = gtk::Button::with_label("Open Scrivenings");
         scrivenings_btn.add_css_class("flat");
         scrivenings_btn.set_visible(false);
         {
@@ -91,7 +86,7 @@ impl CorkboardView {
         }
         toolbar.append(&scrivenings_btn);
 
-        let exit_btn = gtk::Button::with_label("Kembali ke Editor");
+        let exit_btn = gtk::Button::with_label("Back to Editor");
         exit_btn.add_css_class("flat");
         {
             let tx = sender.input_sender().clone();
@@ -103,7 +98,7 @@ impl CorkboardView {
 
         container.append(&toolbar);
 
-        // Scrollable index-card board
+        // Scrollable tactile index-card board
         let scroller = gtk::ScrolledWindow::new();
         scroller.set_vexpand(true);
         scroller.set_hexpand(true);
@@ -114,13 +109,13 @@ impl CorkboardView {
         flow_box.set_homogeneous(true);
         flow_box.set_min_children_per_line(1);
         flow_box.set_max_children_per_line(4);
-        flow_box.set_column_spacing(16);
-        flow_box.set_row_spacing(16);
+        flow_box.set_column_spacing(18);
+        flow_box.set_row_spacing(18);
         flow_box.set_valign(gtk::Align::Start);
-        flow_box.set_margin_top(8);
-        flow_box.set_margin_bottom(32);
-        flow_box.set_margin_start(24);
-        flow_box.set_margin_end(24);
+        flow_box.set_margin_top(14);
+        flow_box.set_margin_bottom(36);
+        flow_box.set_margin_start(28);
+        flow_box.set_margin_end(28);
 
         scroller.set_child(Some(&flow_box));
         container.append(&scroller);
@@ -158,12 +153,15 @@ impl CorkboardView {
             *self.chapters_cache.borrow_mut() = chapters.clone();
         }
 
-        let all_label = locale.tr("Semua Bab (Seluruh Naskah)", "All Chapters (Full Manuscript)");
-        let mut labels: Vec<&str> = Vec::with_capacity(chapters.len() + 1);
-        labels.push(all_label);
+        let all_label = locale
+            .tr("Entire Manuscript", "Full Manuscript")
+            .to_string();
+        let mut display_labels: Vec<String> = Vec::with_capacity(chapters.len() + 1);
+        display_labels.push(all_label);
         for ch in &chapters {
-            labels.push(ch.as_str());
+            display_labels.push(vault.config.binder.chapter_titles.get(ch).cloned().unwrap_or_else(|| humanize_group_name(ch)));
         }
+        let label_refs: Vec<&str> = display_labels.iter().map(String::as_str).collect();
 
         let selected_idx = chapter_filter
             .and_then(|f| chapters.iter().position(|c| c == f).map(|i| (i + 1) as u32))
@@ -171,7 +169,7 @@ impl CorkboardView {
 
         self.filter_dropdown.block_signal(&self.filter_sig);
         self.filter_dropdown
-            .set_model(Some(&gtk::StringList::new(&labels)));
+            .set_model(Some(&gtk::StringList::new(&label_refs)));
         self.filter_dropdown.set_selected(selected_idx);
         self.filter_dropdown.unblock_signal(&self.filter_sig);
 
@@ -181,21 +179,23 @@ impl CorkboardView {
         let total_words: usize = scenes.iter().map(|s| s.stats.words).sum();
         let summary_text = match locale {
             UiLocale::Id => format!(
-                "{} kartu adegan • {} kata  (seret kartu ⠿ untuk mengubah urutan alur)",
+                "{} scenes  ·  {} words  ·  drag cards to reorder",
                 scenes.len(),
-                total_words
+                format_count(total_words, locale)
             ),
             UiLocale::En => format!(
-                "{} scene cards • {} words  (drag ⠿ cards to reorder plot)",
+                "{} scenes  ·  {} words  ·  drag cards to reorder plot",
                 scenes.len(),
-                total_words
+                format_count(total_words, locale)
             ),
         };
         self.summary_label.set_label(&summary_text);
 
         for (idx, entry) in scenes.iter().enumerate() {
             let is_current = active_file == Some(&entry.path);
-            let card = build_index_card(idx + 1, entry, is_current, locale, sender);
+            let chapter_title = vault.config.binder.chapter_titles.get(&entry.group)
+                .cloned().unwrap_or_else(|| humanize_group_name(&entry.group));
+            let card = build_index_card(idx + 1, entry, &chapter_title, is_current, locale, sender);
             self.flow_box.append(&card);
         }
     }
@@ -204,6 +204,7 @@ impl CorkboardView {
 fn build_index_card(
     index_1based: usize,
     entry: &loom_core::VaultEntry,
+    chapter_title: &str,
     is_current: bool,
     locale: UiLocale,
     sender: &ComponentSender<App>,
@@ -224,18 +225,18 @@ fn build_index_card(
     card.set_width_request(255);
     card.set_valign(gtk::Align::Fill);
 
-    // Top row: drag handle + scene number + chapter pill + status pill
+    // Top row: subtle index number + humanized chapter name + editorial status dot
     let top_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
 
-    let drag_lbl = gtk::Label::new(Some(&format!("⠿ #{index_1based:02}")));
+    let drag_lbl = gtk::Label::new(Some(&format!("{index_1based:02}")));
     drag_lbl.add_css_class("word-pill");
     drag_lbl.set_tooltip_text(Some(locale.tr(
-        "Seret kartu ini ke kartu lain untuk mengubah urutan adegan",
-        "Drag this card onto another card to reorder scenes",
+        "Drag this card to reorder scenes",
+        "Drag this card to reorder scenes",
     )));
     top_row.append(&drag_lbl);
 
-    let chap_lbl = gtk::Label::new(Some(&entry.group));
+    let chap_lbl = gtk::Label::new(Some(chapter_title));
     chap_lbl.set_ellipsize(pango::EllipsizeMode::End);
     chap_lbl.set_hexpand(true);
     chap_lbl.set_halign(gtk::Align::Start);
@@ -251,15 +252,15 @@ fn build_index_card(
 
     card.append(&top_row);
 
-    // Title row: clickable title button + Open in Split View button
+    // Title row: clickable title + compact Split View icon
     let title_row = gtk::Box::new(gtk::Orientation::Horizontal, 4);
 
     let open_btn = gtk::Button::new();
     open_btn.add_css_class("flat");
     open_btn.set_hexpand(true);
     open_btn.set_tooltip_text(Some(locale.tr(
-        "Klik untuk membuka dan menulis adegan ini",
-        "Click to open and edit this scene",
+        "Open scene in editor",
+        "Open scene in editor",
     )));
     let title_lbl = gtk::Label::new(Some(&entry.display_title));
     title_lbl.set_halign(gtk::Align::Start);
@@ -276,9 +277,11 @@ fn build_index_card(
 
     let split_btn = gtk::Button::from_icon_name("view-dual-symbolic");
     split_btn.add_css_class("flat");
+    split_btn.add_css_class("compact-icon-btn");
+    split_btn.set_valign(gtk::Align::Center);
     split_btn.set_tooltip_text(Some(locale.tr(
-        "Buka adegan ini di panel Split View kanan",
-        "Open this scene in the right Split View pane",
+        "Open in Split View",
+        "Open in Split View",
     )));
     {
         let tx = sender.input_sender().clone();
@@ -292,7 +295,7 @@ fn build_index_card(
     title_row.append(&split_btn);
     card.append(&title_row);
 
-    // Inline editable Synopsis area (resembles ruled index card lines)
+    // Inline editable Synopsis area
     let syn_buf = gtk::TextBuffer::new(None);
     let initial_synopsis = entry.synopsis.clone().unwrap_or_default();
     syn_buf.set_text(&initial_synopsis);
@@ -301,11 +304,11 @@ fn build_index_card(
     syn_view.set_wrap_mode(gtk::WrapMode::WordChar);
     syn_view.set_accepts_tab(false);
     syn_view.set_vexpand(true);
-    syn_view.set_height_request(92);
+    syn_view.set_height_request(88);
     syn_view.add_css_class("corkboard-synopsis");
     syn_view.set_tooltip_text(Some(locale.tr(
-        "Ketik untuk menyunting sinopsis adegan secara langsung di kartu ini",
-        "Type to edit scene synopsis directly on this index card",
+        "Edit the scene synopsis on this card",
+        "Edit scene synopsis directly on this card",
     )));
 
     {
@@ -332,13 +335,13 @@ fn build_index_card(
 
     card.append(&syn_view);
 
-    // Footer row: POV badge + word count
+    // Clean Footer row: POV + word count (no emoji clutter)
     let footer = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     let pov_text = entry
         .pov
         .as_deref()
-        .map(|p| format!("👁 {p}"))
-        .unwrap_or_else(|| locale.tr("👁 Tanpa POV", "👁 No POV").to_string());
+        .map(|p| format!("POV · {p}"))
+        .unwrap_or_default();
     let pov_lbl = gtk::Label::new(Some(&pov_text));
     pov_lbl.set_halign(gtk::Align::Start);
     pov_lbl.set_hexpand(true);
@@ -346,8 +349,8 @@ fn build_index_card(
     pov_lbl.add_css_class("word-pill");
 
     let wc_lbl = gtk::Label::new(Some(&match locale {
-        UiLocale::Id => format!("{} kata", entry.stats.words),
-        UiLocale::En => format!("{} words", entry.stats.words),
+        UiLocale::Id => format!("{} words", format_count(entry.stats.words, locale)),
+        UiLocale::En => format!("{} words", format_count(entry.stats.words, locale)),
     }));
     wc_lbl.add_css_class("word-pill");
 

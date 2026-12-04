@@ -6,7 +6,7 @@ use relm4::gtk::gio;
 use relm4::ComponentSender;
 
 use crate::app::{App, AppMsg};
-use crate::i18n::UiLocale;
+use crate::i18n::{format_count, UiLocale};
 
 /// Opens the modal Manuscript Compiler & Book Export dialog (`Ctrl+Shift+E`).
 pub fn show_compiler_dialog(
@@ -22,16 +22,13 @@ pub fn show_compiler_dialog(
     let win = adw::Window::builder()
         .transient_for(parent)
         .modal(true)
-        .default_width(530)
-        .title(locale.tr(
-            "The Compiler — Penerbitan & Ekspor Naskah",
-            "The Compiler — Manuscript Publishing & Export",
-        ))
+        .default_width(520)
+        .title(locale.tr("Ekspor Naskah", "Export Manuscript"))
         .build();
 
-    let outer = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    let toolbar = adw::ToolbarView::new();
     let header = adw::HeaderBar::new();
-    outer.append(&header);
+    toolbar.add_top_bar(&header);
 
     let scroller = gtk::ScrolledWindow::new();
     scroller.set_hscrollbar_policy(gtk::PolicyType::Never);
@@ -39,30 +36,34 @@ pub fn show_compiler_dialog(
     scroller.set_max_content_height(560);
 
     let form = gtk::Box::new(gtk::Orientation::Vertical, 12);
-    form.set_margin_top(14);
-    form.set_margin_bottom(18);
+    form.set_margin_top(8);
+    form.set_margin_bottom(20);
     form.set_margin_start(20);
     form.set_margin_end(20);
 
-    // Summary banner
+    // Clean summary card (no emojis)
     let banner = gtk::Box::new(gtk::Orientation::Vertical, 4);
-    banner.add_css_class("scrivenings-banner");
+    banner.add_css_class("inspector-card");
     let banner_title = gtk::Label::new(Some(&match locale {
         UiLocale::Id => format!(
-            "📚  Siap Mengompilasi {} Bab • {} Adegan • {} Kata",
-            chapter_count, scene_count, word_count
+            "{} Bab  ·  {} Adegan  ·  {} Kata",
+            chapter_count,
+            scene_count,
+            format_count(word_count, locale)
         ),
         UiLocale::En => format!(
-            "📚  Ready to Compile {} Chapters • {} Scenes • {} Words",
-            chapter_count, scene_count, word_count
+            "{} Chapters  ·  {} Scenes  ·  {} Words",
+            chapter_count,
+            scene_count,
+            format_count(word_count, locale)
         ),
     }));
     banner_title.set_halign(gtk::Align::Start);
-    banner_title.add_css_class("heading");
+    banner_title.add_css_class("binder-project-title");
 
     let banner_sub = gtk::Label::new(Some(locale.tr(
-        "Seluruh [[WikiLinks]] otomatis dibersihkan ke teks biasa/alias dan catatan revisi pribadi dikecualikan.",
-        "All [[WikiLinks]] are automatically resolved to plain prose/aliases and private author notes are excluded.",
+        "Seluruh [[WikiLinks]] otomatis dibersihkan ke teks prosa dan catatan penulis pribadi dikecualikan.",
+        "All [[WikiLinks]] are resolved to clean prose and private author notes are excluded.",
     )));
     banner_sub.set_halign(gtk::Align::Start);
     banner_sub.set_wrap(true);
@@ -99,7 +100,7 @@ pub fn show_compiler_dialog(
     author_entry.set_placeholder_text(Some(locale.tr("Nama Penulis", "Author Name")));
     meta_card.append(&labeled_row(locale.tr("Penulis", "Author"), &author_entry));
 
-    let book_lang_dd = gtk::DropDown::from_strings(&["Bahasa Indonesia (id)", "English (en)"]);
+    let book_lang_dd = gtk::DropDown::from_strings(&["Indonesian (id)", "English (en)"]);
     if vault.config.book.language.trim().starts_with("en") {
         book_lang_dd.set_selected(1);
     } else {
@@ -234,7 +235,7 @@ pub fn show_compiler_dialog(
     actions.set_halign(gtk::Align::End);
     actions.set_margin_top(4);
 
-    let cancel_btn = gtk::Button::with_label(locale.tr("Batal", "Cancel"));
+    let cancel_btn = gtk::Button::with_label(locale.tr("Cancel", "Cancel"));
     {
         let win_weak = win.downgrade();
         cancel_btn.connect_clicked(move |_| {
@@ -315,8 +316,236 @@ pub fn show_compiler_dialog(
     form.append(&actions);
 
     scroller.set_child(Some(&form));
-    outer.append(&scroller);
-    win.set_content(Some(&outer));
+    toolbar.set_content(Some(&scroller));
+    win.set_content(Some(&toolbar));
+    win.present();
+}
+
+/// Opens the modal Project & Vault Settings dialog (`Pengaturan Proyek & Vault`).
+pub fn show_project_settings_dialog(
+    parent: &adw::ApplicationWindow,
+    vault: &Vault,
+    locale: UiLocale,
+    sender: &ComponentSender<App>,
+) {
+    let chapter_count = vault.manuscript_chapters().len();
+    let scene_count = vault.manuscript_scenes(None).len();
+    let lore_count = vault
+        .entries
+        .iter()
+        .filter(|e| e.section == loom_core::VaultSection::Worldbuilding)
+        .count();
+    let word_count = vault.manuscript_word_count();
+
+    let win = adw::Window::builder()
+        .transient_for(parent)
+        .modal(true)
+        .default_width(490)
+        .title(locale.tr("Pengaturan Proyek & Vault", "Project & Vault Settings"))
+        .build();
+
+    let toolbar = adw::ToolbarView::new();
+    let header = adw::HeaderBar::new();
+    toolbar.add_top_bar(&header);
+
+    let scroller = gtk::ScrolledWindow::new();
+    scroller.set_hscrollbar_policy(gtk::PolicyType::Never);
+    scroller.set_propagate_natural_height(true);
+    scroller.set_max_content_height(520);
+
+    let form = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    form.set_margin_top(8);
+    form.set_margin_bottom(20);
+    form.set_margin_start(20);
+    form.set_margin_end(20);
+
+    // 1. Vault Overview Card
+    let vault_card = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    vault_card.add_css_class("vault-summary-card");
+
+    let vault_hdr = gtk::Label::new(Some(locale.tr("LOKASI & STRUKTUR VAULT", "VAULT DIRECTORY")));
+    vault_hdr.set_halign(gtk::Align::Start);
+    vault_hdr.add_css_class("section-heading");
+    vault_card.append(&vault_hdr);
+
+    let path_str = vault.root.display().to_string();
+    let path_lbl = gtk::Label::new(Some(&path_str));
+    path_lbl.set_halign(gtk::Align::Start);
+    path_lbl.set_selectable(true);
+    path_lbl.set_wrap(true);
+    path_lbl.add_css_class("vault-path-label");
+    vault_card.append(&path_lbl);
+
+    let stats_line = match locale {
+        UiLocale::Id => format!(
+            "{} Bab  ·  {} Adegan  ·  {} Catatan Dunia  ·  {} Kata",
+            chapter_count,
+            scene_count,
+            lore_count,
+            format_count(word_count, locale)
+        ),
+        UiLocale::En => format!(
+            "{} Chapters  ·  {} Scenes  ·  {} World Notes  ·  {} Words",
+            chapter_count,
+            scene_count,
+            lore_count,
+            format_count(word_count, locale)
+        ),
+    };
+    let stats_lbl = gtk::Label::new(Some(&stats_line));
+    stats_lbl.set_halign(gtk::Align::Start);
+    stats_lbl.add_css_class("inspector-stat-inline");
+    vault_card.append(&stats_lbl);
+    form.append(&vault_card);
+
+    // 2. Book Identity & Metadata Card
+    let meta_card = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    meta_card.add_css_class("inspector-card");
+
+    let meta_hdr = gtk::Label::new(Some(locale.tr("IDENTITAS BUKU", "BOOK IDENTITY")));
+    meta_hdr.set_halign(gtk::Align::Start);
+    meta_hdr.add_css_class("section-heading");
+    meta_card.append(&meta_hdr);
+
+    let title_entry = gtk::Entry::new();
+    title_entry.set_text(&vault.config.book.title);
+    title_entry.set_hexpand(true);
+    title_entry.set_placeholder_text(Some(locale.tr("Judul Novel", "Novel Title")));
+    meta_card.append(&labeled_row(
+        locale.tr("Judul Buku", "Book Title"),
+        &title_entry,
+    ));
+
+    let subtitle_entry = gtk::Entry::new();
+    subtitle_entry.set_text(&vault.config.book.subtitle);
+    subtitle_entry.set_hexpand(true);
+    subtitle_entry.set_placeholder_text(Some(locale.tr(
+        "Opsional (mis. Sebuah Novel)",
+        "Optional (e.g. A Novel)",
+    )));
+    meta_card.append(&labeled_row(
+        locale.tr("Subjudul", "Subtitle"),
+        &subtitle_entry,
+    ));
+
+    let author_entry = gtk::Entry::new();
+    author_entry.set_text(&vault.config.book.author);
+    author_entry.set_hexpand(true);
+    author_entry.set_placeholder_text(Some(locale.tr("Nama Penulis", "Author Name")));
+    meta_card.append(&labeled_row(
+        locale.tr("Penulis", "Author"),
+        &author_entry,
+    ));
+
+    let book_lang_dd = gtk::DropDown::from_strings(&["Indonesian (id)", "English (en)"]);
+    if vault.config.book.language.trim().starts_with("en") {
+        book_lang_dd.set_selected(1);
+    } else {
+        book_lang_dd.set_selected(0);
+    }
+    book_lang_dd.set_hexpand(true);
+    meta_card.append(&labeled_row(
+        locale.tr("Bahasa Naskah", "Book Language"),
+        &book_lang_dd,
+    ));
+    form.append(&meta_card);
+
+    // 3. Writing Goals Card
+    let goals_card = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    goals_card.add_css_class("inspector-card");
+
+    let goals_hdr = gtk::Label::new(Some(locale.tr("TARGET PENULISAN", "WRITING TARGETS")));
+    goals_hdr.set_halign(gtk::Align::Start);
+    goals_hdr.add_css_class("section-heading");
+    goals_card.append(&goals_hdr);
+
+    let daily_entry = gtk::Entry::new();
+    daily_entry.set_text(&vault.config.targets.daily_words.to_string());
+    daily_entry.set_hexpand(true);
+    goals_card.append(&labeled_row(
+        locale.tr("Target Harian", "Daily Goal"),
+        &daily_entry,
+    ));
+
+    let novel_entry = gtk::Entry::new();
+    novel_entry.set_text(&vault.config.targets.manuscript_words.to_string());
+    novel_entry.set_hexpand(true);
+    goals_card.append(&labeled_row(
+        locale.tr("Target Novel", "Book Goal"),
+        &novel_entry,
+    ));
+    form.append(&goals_card);
+
+    // Actions
+    let actions = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+    actions.set_halign(gtk::Align::End);
+    actions.set_margin_top(4);
+
+    let cancel_btn = gtk::Button::with_label(locale.tr("Cancel", "Cancel"));
+    {
+        let win_weak = win.downgrade();
+        cancel_btn.connect_clicked(move |_| {
+            if let Some(w) = win_weak.upgrade() {
+                w.close();
+            }
+        });
+    }
+
+    let save_btn = gtk::Button::with_label(locale.tr("Simpan Pengaturan", "Save Settings"));
+    save_btn.add_css_class("suggested-action");
+    {
+        let tx = sender.input_sender().clone();
+        let win_weak = win.downgrade();
+        let default_daily = vault.config.targets.daily_words;
+        let default_novel = vault.config.targets.manuscript_words;
+        save_btn.connect_clicked(move |_| {
+            let title_raw = title_entry.text().trim().to_string();
+            let title = if title_raw.is_empty() {
+                "Novel".to_string()
+            } else {
+                title_raw
+            };
+            let subtitle = subtitle_entry.text().trim().to_string();
+            let author = author_entry.text().trim().to_string();
+            let language = if book_lang_dd.selected() == 1 {
+                "en".to_string()
+            } else {
+                "id".to_string()
+            };
+            let daily_words = daily_entry
+                .text()
+                .trim()
+                .replace(['.', ','], "")
+                .parse::<usize>()
+                .unwrap_or(default_daily);
+            let manuscript_words = novel_entry
+                .text()
+                .trim()
+                .replace(['.', ','], "")
+                .parse::<usize>()
+                .unwrap_or(default_novel);
+
+            let _ = tx.send(AppMsg::SaveProjectSettings {
+                title,
+                subtitle,
+                author,
+                language,
+                daily_words,
+                manuscript_words,
+            });
+            if let Some(w) = win_weak.upgrade() {
+                w.close();
+            }
+        });
+    }
+
+    actions.append(&cancel_btn);
+    actions.append(&save_btn);
+    form.append(&actions);
+
+    scroller.set_child(Some(&form));
+    toolbar.set_content(Some(&scroller));
+    win.set_content(Some(&toolbar));
     win.present();
 }
 

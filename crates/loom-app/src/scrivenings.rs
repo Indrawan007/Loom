@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use loom_core::{read_text_file, VaultEntry, VaultIndex};
+use loom_core::{VaultEntry, VaultIndex};
 use relm4::gtk;
 use relm4::gtk::prelude::*;
 use relm4::ComponentSender;
@@ -18,7 +18,7 @@ pub struct ScriveningsSceneSlot {
 /// Multi-widget Continuous Mode (*Scrivenings*) chapter view.
 ///
 /// Renders each scene in a chapter as an isolated borderless `GtkSourceView 5` instance
-/// separated by ornamental dividers, keeping per-file Undo/Redo and atomic saves safe.
+/// separated by classic literary dividers, keeping per-file Undo/Redo and atomic saves safe.
 pub struct ScriveningsChapterView {
     pub container: gtk::Box,
     pub chapter_name: String,
@@ -38,6 +38,7 @@ impl ScriveningsChapterView {
     pub fn new() -> Self {
         let container = gtk::Box::new(gtk::Orientation::Vertical, 0);
         container.set_hexpand(true);
+        container.add_css_class("center-canvas");
         Self {
             container,
             chapter_name: String::new(),
@@ -55,37 +56,46 @@ impl ScriveningsChapterView {
 
     pub fn load_chapter(
         &mut self,
-        chapter_name: &str,
+        chapter: (&str, &str),
         scenes: &[&VaultEntry],
+        contents: &[String],
         prefs: EditorPrefs,
         vault_index: Option<VaultIndex>,
         sender: &ComponentSender<App>,
     ) {
+        let (chapter_name, chapter_display) = chapter;
         self.clear();
         self.chapter_name = chapter_name.to_string();
 
-        let banner = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+        let banner = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         banner.add_css_class("scrivenings-banner");
-        banner.set_margin_top(16);
-        banner.set_margin_bottom(8);
-        banner.set_margin_start(36);
-        banner.set_margin_end(36);
+        banner.set_margin_start(52);
+        banner.set_margin_end(52);
+
+        let title_col = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        title_col.set_hexpand(true);
+
+        let heading = gtk::Label::new(Some(chapter_display));
+        heading.set_halign(gtk::Align::Start);
+        heading.add_css_class("scrivenings-chapter-title");
+        title_col.append(&heading);
 
         let total_words: usize = scenes.iter().map(|s| s.stats.words).sum();
-        let heading = gtk::Label::new(Some(&format!(
-            "📖  {}  •  Mode Scrivenings ({} adegan, {} kata)",
-            chapter_name,
+        let meta_lbl = gtk::Label::new(Some(&format!(
+            "Scrivenings  ·  {} scenes  ·  {} words",
             scenes.len(),
             total_words
         )));
-        heading.set_hexpand(true);
-        heading.set_halign(gtk::Align::Start);
-        heading.add_css_class("heading");
-        banner.append(&heading);
+        meta_lbl.set_halign(gtk::Align::Start);
+        meta_lbl.add_css_class("word-pill");
+        title_col.append(&meta_lbl);
+
+        banner.append(&title_col);
 
         if let Some(first_scene) = scenes.first() {
-            let exit_btn = gtk::Button::with_label("Mode Adegan Tunggal");
+            let exit_btn = gtk::Button::with_label("Single Scene");
             exit_btn.add_css_class("flat");
+            exit_btn.set_valign(gtk::Align::Center);
             let tx = sender.input_sender().clone();
             let first_path = first_scene.path.clone();
             exit_btn.connect_clicked(move |_| {
@@ -99,13 +109,12 @@ impl ScriveningsChapterView {
         for (idx, entry) in scenes.iter().enumerate() {
             let divider_box = gtk::Box::new(gtk::Orientation::Horizontal, 8);
             divider_box.add_css_class("scrivenings-divider");
-            divider_box.set_margin_top(14);
-            divider_box.set_margin_bottom(4);
-            divider_box.set_margin_start(36);
-            divider_box.set_margin_end(36);
+            divider_box.set_margin_top(if idx == 0 { 6 } else { 18 });
+            divider_box.set_margin_start(52);
+            divider_box.set_margin_end(52);
 
             let title_label = gtk::Label::new(Some(&format!(
-                "✦  {:02} — {}",
+                "✦   {:02}  ·  {}",
                 idx + 1,
                 entry.display_title
             )));
@@ -113,12 +122,13 @@ impl ScriveningsChapterView {
             title_label.set_halign(gtk::Align::Start);
             title_label.add_css_class("scrivenings-scene-title");
 
-            let word_label = gtk::Label::new(Some(&format!("{} kata", entry.stats.words)));
+            let word_label = gtk::Label::new(Some(&format!("{} words", entry.stats.words)));
             word_label.add_css_class("word-pill");
 
-            let open_single_btn = gtk::Button::from_icon_name("go-jump-symbolic");
+            let open_single_btn = gtk::Button::from_icon_name("go-next-symbolic");
             open_single_btn.add_css_class("flat");
-            open_single_btn.set_tooltip_text(Some("Buka adegan ini secara tersendiri"));
+            open_single_btn.add_css_class("compact-icon-btn");
+            open_single_btn.set_tooltip_text(Some("Focus on this scene"));
             {
                 let tx = sender.input_sender().clone();
                 let p = entry.path.clone();
@@ -151,14 +161,21 @@ impl ScriveningsChapterView {
                     WikiLinkNavAction::OpenInSplitView(target) => {
                         let _ = tx_nav.send(AppMsg::OpenInSplitView(target));
                     }
+                    WikiLinkNavAction::CreateAndOpen {
+                        target,
+                        open_in_split,
+                    } => {
+                        let _ = tx_nav.send(AppMsg::FollowOrCreateWikiLink {
+                            target,
+                            open_in_split,
+                        });
+                    }
                 },
             );
             editor.set_vault_index(vault_index.clone());
             editor.apply_prefs(prefs);
 
-            if let Ok(raw) = read_text_file(&scene_path) {
-                editor.load_text(&raw);
-            }
+            editor.load_text(&contents[idx]);
 
             let focus_ctrl = gtk::EventControllerFocus::new();
             {
@@ -171,11 +188,6 @@ impl ScriveningsChapterView {
             editor.view.add_controller(focus_ctrl);
 
             self.container.append(&editor.view);
-
-            let sep = gtk::Separator::new(gtk::Orientation::Horizontal);
-            sep.set_margin_start(36);
-            sep.set_margin_end(36);
-            self.container.append(&sep);
 
             self.slots.push(ScriveningsSceneSlot {
                 path: scene_path,
@@ -204,7 +216,7 @@ impl ScriveningsChapterView {
 
     pub fn update_slot_badge(&self, path: &Path, idx_display: Option<&str>, words: usize) {
         if let Some(slot) = self.slot_by_path(path) {
-            slot.word_label.set_label(&format!("{words} kata"));
+            slot.word_label.set_label(&format!("{words} words"));
             if let Some(new_title) = idx_display {
                 slot.title_label.set_label(new_title);
             }

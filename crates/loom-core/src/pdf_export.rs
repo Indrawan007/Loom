@@ -60,13 +60,8 @@ fn try_compile_with_typst_cli(typst_source: &str, output_path: &Path) -> Option<
     let _ = fs::remove_file(&temp_typ);
 
     match status {
-        Ok(st) if st.success() && temp_pdf.is_file() => {
-            if fs::rename(&temp_pdf, output_path).is_ok() {
-                Some(true)
-            } else {
-                let _ = fs::remove_file(&temp_pdf);
-                Some(false)
-            }
+        Ok(st) if st.success() && temp_pdf.is_file() && fs::rename(&temp_pdf, output_path).is_ok() => {
+            Some(true)
         }
         _ => {
             let _ = fs::remove_file(&temp_pdf);
@@ -301,6 +296,15 @@ pub fn render_native_pdf_bytes(book: &CompiledBook) -> Result<Vec<u8>> {
         }
     }
 
+    // The built-in PDF fonts only support WinAnsi; refuse to silently corrupt prose.
+    for ch in all_pages.iter().flat_map(|page| page.ops.iter()).flat_map(|op| op.text.chars()) {
+        if !matches!(ch, '\n' | '\r' | '\t' | '€' | '…' | '‘' | '’' | '“' | '”' | '•' | '✦' | '❦' | '–' | '—')
+            && !((' '..='~').contains(&ch) || ('\u{00a0}'..='\u{00ff}').contains(&ch)) {
+            return Err(crate::error::LoomError::Export(format!(
+                "The built-in PDF renderer does not support ‘{ch}’. Install Typst for Unicode export."
+            )));
+        }
+    }
     Ok(encode_pdf_document(&all_pages, &spec))
 }
 
@@ -887,7 +891,7 @@ fn encode_pdf_document(pages: &[PdfPage], spec: &PdfLayoutSpec) -> Vec<u8> {
     write!(&mut buf, "xref\n0 {}\n", total_objects + 1).expect("vec write");
     buf.extend_from_slice(b"0000000000 65535 f \n");
     for offset in offsets.iter().skip(1) {
-        write!(&mut buf, "{offset:010} 00000 n \n").expect("vec write");
+        writeln!(&mut buf, "{offset:010} 00000 n ").expect("vec write");
     }
 
     write!(

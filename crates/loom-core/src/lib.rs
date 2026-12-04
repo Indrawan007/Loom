@@ -9,6 +9,7 @@
 
 pub mod compiler;
 pub mod error;
+pub mod formatting;
 pub mod frontmatter;
 pub mod goals;
 pub mod index;
@@ -32,6 +33,7 @@ pub use compiler::{
     CompiledBlock, CompiledBook, CompiledChapter, CompiledScene, InlineRun,
 };
 pub use error::{LoomError, Result};
+pub use formatting::{apply_format_command, FormatCommand, TextEdit};
 pub use frontmatter::{
     parse_document, render_document, split_frontmatter, update_frontmatter_in_raw,
     DocumentFrontmatter, ParsedDocument, SceneStatus,

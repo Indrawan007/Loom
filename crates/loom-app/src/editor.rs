@@ -3,9 +3,9 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use loom_core::{
-    compute_live_preview_spans, detect_open_wikilink_query, evaluate_smart_typography,
-    wikilink_at_char_offset, HoverPreviewData, LivePreviewKind, LivePreviewSpan, VaultIndex,
-    WikiLinkCandidate,
+    apply_format_command, compute_live_preview_spans, detect_open_wikilink_query,
+    evaluate_smart_typography, wikilink_at_char_offset, FormatCommand, LivePreviewKind,
+    LivePreviewSpan, VaultIndex, WikiLinkCandidate,
 };
 use relm4::gtk;
 use relm4::gtk::gdk;
@@ -14,14 +14,20 @@ use relm4::gtk::pango;
 use relm4::gtk::prelude::*;
 use sourceview5::prelude::*;
 
-const NORMAL_TOP_MARGIN: i32 = 28;
-const NORMAL_BOTTOM_MARGIN: i32 = 56;
+use crate::i18n::humanize_group_name;
+
+const NORMAL_TOP_MARGIN: i32 = 24;
+const NORMAL_BOTTOM_MARGIN: i32 = 64;
 const TYPEWRITER_VERTICAL_MARGIN: i32 = 260;
 
 #[derive(Debug, Clone)]
 pub enum WikiLinkNavAction {
     OpenPrimary(PathBuf),
     OpenInSplitView(PathBuf),
+    CreateAndOpen {
+        target: String,
+        open_in_split: bool,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,12 +57,25 @@ impl Default for EditorPrefs {
 
 #[derive(Clone)]
 struct LivePreviewTags {
+    /// Collapses inline Markdown delimiters (`**`, `*`, `# `, `~~`, `` ` ``, `[[Target|`, `]]`)
+    /// via near-zero Pango font scale + transparent RGBA instead of `GtkTextTag::invisible(true)`.
+    ///
+    /// NOTE: Never set `.invisible(true)` on `GtkTextTag` in GTK4: `gtk_text_layout_get_iter_at_position`
+    /// (`gtktextlayout.c`) passes total line bytes (`_gtk_text_line_byte_count`) into
+    /// `gtk_text_iter_set_visible_line_index` (`gtktextiter.c`) whenever pointer Y lands in
+    /// `pixels_below_lines` or below the last line, causing multi-line byte offset overflow and
+    /// `Gtk-ERROR: Byte index N is off the end of the line` (`SIGABRT`).
+    /// Keeping `invisible == false` preserves 1:1 byte indices between `GtkTextLine` and `PangoLayout`.
     syntax_hidden: gtk::TextTag,
+    /// Collapses the raw YAML Frontmatter block (`---\n...\n---\n`) at the top of the buffer
+    /// when the cursor is outside frontmatter lines.
+    frontmatter_hidden: gtk::TextTag,
     h1: gtk::TextTag,
     h2: gtk::TextTag,
     h3: gtk::TextTag,
     bold: gtk::TextTag,
     italic: gtk::TextTag,
+    underline: gtk::TextTag,
     strike: gtk::TextTag,
     code: gtk::TextTag,
     quote: gtk::TextTag,
@@ -65,25 +84,49 @@ struct LivePreviewTags {
 }
 
 impl LivePreviewTags {
-    fn register(table: &gtk::TextTagTable, is_dark: bool) -> Self {
+    fn register(table: &gtk::TextTagTable, dim_tag: &gtk::TextTag, is_dark: bool) -> Self {
+        let transparent = gdk::RGBA::new(0.0, 0.0, 0.0, 0.0);
+
         let syntax_hidden = gtk::TextTag::builder()
             .name("loom-lp-hidden")
-            .invisible(true)
+            .scale(0.001)
+            .foreground_rgba(&transparent)
+            .background_rgba(&transparent)
+            .underline(pango::Underline::None)
+            .strikethrough(false)
             .build();
+
+        let frontmatter_hidden = gtk::TextTag::builder()
+            .name("loom-lp-frontmatter-hidden")
+            .scale(0.001)
+            .line_height(0.01)
+            .pixels_above_lines(0)
+            .pixels_below_lines(0)
+            .pixels_inside_wrap(0)
+            .foreground_rgba(&transparent)
+            .background_rgba(&transparent)
+            .underline(pango::Underline::None)
+            .strikethrough(false)
+            .build();
+
         let h1 = gtk::TextTag::builder()
             .name("loom-lp-h1")
             .weight(700)
-            .scale(1.45)
+            .scale(1.36)
+            .pixels_above_lines(8)
+            .pixels_below_lines(14)
             .build();
         let h2 = gtk::TextTag::builder()
             .name("loom-lp-h2")
             .weight(700)
-            .scale(1.25)
+            .scale(1.20)
+            .pixels_above_lines(6)
+            .pixels_below_lines(10)
             .build();
         let h3 = gtk::TextTag::builder()
             .name("loom-lp-h3")
-            .weight(700)
-            .scale(1.12)
+            .weight(600)
+            .scale(1.08)
             .build();
         let bold = gtk::TextTag::builder()
             .name("loom-lp-bold")
@@ -92,6 +135,10 @@ impl LivePreviewTags {
         let italic = gtk::TextTag::builder()
             .name("loom-lp-italic")
             .style(pango::Style::Italic)
+            .build();
+        let underline = gtk::TextTag::builder()
+            .name("loom-lp-underline")
+            .underline(pango::Underline::Single)
             .build();
         let strike = gtk::TextTag::builder()
             .name("loom-lp-strike")
@@ -109,39 +156,70 @@ impl LivePreviewTags {
         let (wl_rgba, tag_rgba) = link_and_tag_colors(is_dark);
         let wikilink = gtk::TextTag::builder()
             .name("loom-lp-wikilink")
-            .weight(600)
+            .weight(500)
             .underline(pango::Underline::Single)
             .foreground_rgba(&wl_rgba)
             .build();
         let hashtag = gtk::TextTag::builder()
             .name("loom-lp-hashtag")
-            .weight(600)
+            .weight(500)
             .foreground_rgba(&tag_rgba)
             .build();
 
+        // Add semantic formatting tags first, then keep `dim_tag`, `syntax_hidden`, and
+        // `frontmatter_hidden` at the top of the tag table so lazy GtkSourceView syntax tags
+        // never override hidden-delimiter transparency or zero-scale collapsing.
         for tag in [
-            &syntax_hidden,
             &h1,
             &h2,
             &h3,
             &bold,
             &italic,
+            &underline,
             &strike,
             &code,
             &quote,
             &wikilink,
             &hashtag,
+            &syntax_hidden,
+            &frontmatter_hidden,
         ] {
             table.add(tag);
         }
 
+        let n = table.size();
+        if n >= 3 {
+            dim_tag.set_priority(n - 3);
+            syntax_hidden.set_priority(n - 2);
+            frontmatter_hidden.set_priority(n - 1);
+        }
+
+        {
+            let dim_t = dim_tag.clone();
+            let syn_t = syntax_hidden.clone();
+            let fm_t = frontmatter_hidden.clone();
+            table.connect_tag_added(move |tbl, added| {
+                if added == &dim_t || added == &syn_t || added == &fm_t {
+                    return;
+                }
+                let size = tbl.size();
+                if size >= 3 {
+                    dim_t.set_priority(size - 3);
+                    syn_t.set_priority(size - 2);
+                    fm_t.set_priority(size - 1);
+                }
+            });
+        }
+
         Self {
             syntax_hidden,
+            frontmatter_hidden,
             h1,
             h2,
             h3,
             bold,
             italic,
+            underline,
             strike,
             code,
             quote,
@@ -155,11 +233,13 @@ impl LivePreviewTags {
         let end = buf.end_iter();
         for tag in [
             &self.syntax_hidden,
+            &self.frontmatter_hidden,
             &self.h1,
             &self.h2,
             &self.h3,
             &self.bold,
             &self.italic,
+            &self.underline,
             &self.strike,
             &self.code,
             &self.quote,
@@ -180,17 +260,18 @@ impl LivePreviewTags {
 fn link_and_tag_colors(is_dark: bool) -> (gdk::RGBA, gdk::RGBA) {
     if is_dark {
         (
-            gdk::RGBA::new(0.47, 0.73, 0.98, 1.0),
-            gdk::RGBA::new(0.56, 0.84, 0.72, 1.0),
+            gdk::RGBA::new(0.56, 0.76, 0.94, 0.95),
+            gdk::RGBA::new(0.58, 0.80, 0.70, 0.90),
         )
     } else {
         (
-            gdk::RGBA::new(0.11, 0.41, 0.78, 1.0),
-            gdk::RGBA::new(0.14, 0.52, 0.42, 1.0),
+            gdk::RGBA::new(0.18, 0.42, 0.68, 0.92),
+            gdk::RGBA::new(0.20, 0.48, 0.40, 0.88),
         )
     }
 }
 
+#[derive(Default)]
 struct AutocompleteState {
     is_open: bool,
     open_char_offset: usize,
@@ -199,21 +280,9 @@ struct AutocompleteState {
     selected_idx: usize,
 }
 
-impl Default for AutocompleteState {
-    fn default() -> Self {
-        Self {
-            is_open: false,
-            open_char_offset: 0,
-            cursor_char_offset: 0,
-            candidates: Vec::new(),
-            selected_idx: 0,
-        }
-    }
-}
-
 /// Encapsulates `GtkSourceView 5` configured for Markdown fiction writing:
 /// - Hybrid Live-Preview (`pulldown-cmark` spans with active-line syntax reveal)
-/// - `[[WikiLinks]]` Autocomplete Popover & Hover Preview Card + `Ctrl+Click` navigation
+/// - `[[WikiLinks]]` Autocomplete Popover + `Ctrl+Click` open/create navigation
 /// - Focus Mode paragraph dimming, Typewriter Scrolling, and Smart Typography
 pub struct MarkdownEditor {
     pub view: sourceview5::View,
@@ -223,7 +292,6 @@ pub struct MarkdownEditor {
     cached_spans: Rc<RefCell<Vec<LivePreviewSpan>>>,
     vault_index: Rc<RefCell<Option<VaultIndex>>>,
     autocomplete_popover: gtk::Popover,
-    hover_popover: gtk::Popover,
     prefs: Rc<Cell<EditorPrefs>>,
     compact_scrivenings: bool,
     changed_signal: glib::SignalHandlerId,
@@ -232,9 +300,7 @@ pub struct MarkdownEditor {
 impl Drop for MarkdownEditor {
     fn drop(&mut self) {
         self.autocomplete_popover.popdown();
-        self.hover_popover.popdown();
         self.autocomplete_popover.unparent();
-        self.hover_popover.unparent();
     }
 }
 
@@ -285,7 +351,7 @@ impl MarkdownEditor {
             .build();
         buffer.tag_table().add(&dim_tag);
 
-        let lp_tags = LivePreviewTags::register(&buffer.tag_table(), initial_prefs.is_dark);
+        let lp_tags = LivePreviewTags::register(&buffer.tag_table(), &dim_tag, initial_prefs.is_dark);
         let cached_spans: Rc<RefCell<Vec<LivePreviewSpan>>> = Rc::new(RefCell::new(Vec::new()));
         let vault_index: Rc<RefCell<Option<VaultIndex>>> = Rc::new(RefCell::new(None));
         let ac_state: Rc<RefCell<AutocompleteState>> =
@@ -331,7 +397,7 @@ impl MarkdownEditor {
         view.set_vexpand(!compact_scrivenings);
         view.add_css_class("loom-editor-view");
 
-        // 1. Non-focus-stealing `[[WikiLinks]]` Autocomplete Popover
+        // 1. Non-focus-stealing `[[WikiLinks]]` Autocomplete Popover (only while typing `[[`)
         let autocomplete_popover = gtk::Popover::new();
         autocomplete_popover.set_autohide(false);
         autocomplete_popover.set_has_arrow(false);
@@ -345,21 +411,10 @@ impl MarkdownEditor {
         ac_list_box.set_width_request(260);
         autocomplete_popover.set_child(Some(&ac_list_box));
 
-        // 2. Rich `[[WikiLinks]]` Hover Preview Popover
-        let hover_popover = gtk::Popover::new();
-        hover_popover.set_autohide(true);
-        hover_popover.set_position(gtk::PositionType::Top);
-        hover_popover.set_parent(&view);
-        let hover_box = gtk::Box::new(gtk::Orientation::Vertical, 6);
-        hover_box.set_margin_top(10);
-        hover_box.set_margin_bottom(10);
-        hover_box.set_margin_start(12);
-        hover_box.set_margin_end(12);
-        hover_box.set_width_request(290);
-        hover_popover.set_child(Some(&hover_box));
-        let last_hovered_target: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
+        let hovering_wikilink = Rc::new(Cell::new(false));
+        let pointer_cursor_active = Rc::new(Cell::new(false));
 
-        // 3. Keyboard navigation inside `[[WikiLinks]]` Autocomplete Popover (Up/Down/Enter/Tab/Esc)
+        // 2. Keyboard navigation inside `[[WikiLinks]]` Autocomplete Popover + Ctrl cursor feedback
         {
             let key_ctrl = gtk::EventControllerKey::new();
             key_ctrl.set_propagation_phase(gtk::PropagationPhase::Capture);
@@ -367,8 +422,29 @@ impl MarkdownEditor {
             let ac_pop_k = autocomplete_popover.clone();
             let ac_box_k = ac_list_box.clone();
             let buf_k = buffer.clone();
+            let view_weak_press = view.downgrade();
+            let hovering_wl_press = hovering_wikilink.clone();
+            let ptr_active_press = pointer_cursor_active.clone();
 
-            key_ctrl.connect_key_pressed(move |_, key, _, _| {
+            key_ctrl.connect_key_pressed(move |_, key, _, state| {
+                if matches!(key, gdk::Key::Control_L | gdk::Key::Control_R)
+                    && hovering_wl_press.get()
+                    && !ptr_active_press.get()
+                {
+                    if let Some(v) = view_weak_press.upgrade() {
+                        v.set_cursor_from_name(Some("pointer"));
+                        ptr_active_press.set(true);
+                    }
+                }
+
+                // Markdown Formatting Shortcuts (`Ctrl+B`, `Ctrl+I`, `Ctrl+U`, `Ctrl+Shift+X`, etc.)
+                if let Some(cmd) = match_format_shortcut(key, state) {
+                    ac_state_k.borrow_mut().is_open = false;
+                    ac_pop_k.popdown();
+                    apply_format_to_buffer(buf_k.upcast_ref::<gtk::TextBuffer>(), cmd);
+                    return glib::Propagation::Stop;
+                }
+
                 let mut should_rebuild_rows = false;
                 let mut chosen: Option<(usize, usize, String)> = None;
 
@@ -433,10 +509,23 @@ impl MarkdownEditor {
 
                 glib::Propagation::Proceed
             });
+
+            let view_weak_rel = view.downgrade();
+            let ptr_active_rel = pointer_cursor_active.clone();
+            key_ctrl.connect_key_released(move |_, key, _, _| {
+                if matches!(key, gdk::Key::Control_L | gdk::Key::Control_R) && ptr_active_rel.get()
+                {
+                    if let Some(v) = view_weak_rel.upgrade() {
+                        v.set_cursor_from_name(Some("text"));
+                        ptr_active_rel.set(false);
+                    }
+                }
+            });
+
             view.add_controller(key_ctrl);
         }
 
-        // 4. Ctrl + Click navigation on `[[WikiLinks]]`
+        // 3. Ctrl + Click (open or create note) & Ctrl + Shift + Click (open or create in Split View)
         {
             let click_ctrl = gtk::GestureClick::new();
             let view_weak = view.downgrade();
@@ -460,72 +549,80 @@ impl MarkdownEditor {
                 let char_off = iter.offset().max(0) as usize;
                 let full = buf_c.text(&buf_c.start_iter(), &buf_c.end_iter(), false);
                 if let Some(wl) = wikilink_at_char_offset(&full, char_off) {
-                    let preview_opt = idx_c
+                    let clean_target = wl.target.trim().to_string();
+                    if clean_target.is_empty() {
+                        return;
+                    }
+                    gesture.set_state(gtk::EventSequenceState::Claimed);
+                    let open_in_split = mods.contains(gdk::ModifierType::SHIFT_MASK);
+
+                    let resolved_path = idx_c
                         .borrow()
                         .as_ref()
-                        .and_then(|idx| idx.resolve_hover_preview(&wl.target).ok().flatten());
-                    if let Some(card) = preview_opt {
-                        if mods.contains(gdk::ModifierType::SHIFT_MASK) {
-                            nav_c(WikiLinkNavAction::OpenInSplitView(card.path));
+                        .and_then(|idx| idx.resolve_hover_preview(&clean_target).ok().flatten())
+                        .map(|card| card.path);
+
+                    if let Some(path) = resolved_path {
+                        if open_in_split {
+                            nav_c(WikiLinkNavAction::OpenInSplitView(path));
                         } else {
-                            nav_c(WikiLinkNavAction::OpenPrimary(card.path));
+                            nav_c(WikiLinkNavAction::OpenPrimary(path));
                         }
+                    } else {
+                        nav_c(WikiLinkNavAction::CreateAndOpen {
+                            target: clean_target,
+                            open_in_split,
+                        });
                     }
                 }
             });
             view.add_controller(click_ctrl);
         }
 
-        // 5. Mouse Hover Preview over `[[WikiLinks]]`
+        // 4. Subtle non-intrusive pointer cursor when holding Ctrl over `[[WikiLinks]]` (no hover dialogs!)
         {
             let motion = gtk::EventControllerMotion::new();
             let view_weak = view.downgrade();
             let buf_m = buffer.clone();
-            let idx_m = vault_index.clone();
-            let hover_pop_m = hover_popover.clone();
-            let hover_box_m = hover_box.clone();
-            let last_hovered = last_hovered_target.clone();
-            let nav_m = on_navigate.clone();
+            let hovering_wl = hovering_wikilink.clone();
+            let ptr_active = pointer_cursor_active.clone();
 
-            motion.connect_motion(move |_, wx, wy| {
+            motion.connect_motion(move |ctrl, wx, wy| {
                 let Some(v) = view_weak.upgrade() else {
                     return;
                 };
                 let (bx, by) =
                     v.window_to_buffer_coords(gtk::TextWindowType::Widget, wx as i32, wy as i32);
-                let Some(iter) = v.iter_at_location(bx, by) else {
-                    return;
-                };
-                let char_off = iter.offset().max(0) as usize;
-                let full = buf_m.text(&buf_m.start_iter(), &buf_m.end_iter(), false);
-
-                if let Some(wl) = wikilink_at_char_offset(&full, char_off) {
-                    if last_hovered.borrow().as_deref() == Some(wl.target.as_str())
-                        && hover_pop_m.is_visible()
-                    {
-                        return;
-                    }
-                    let card_opt = idx_m
-                        .borrow()
-                        .as_ref()
-                        .and_then(|idx| idx.resolve_hover_preview(&wl.target).ok().flatten());
-
-                    if let Some(card) = card_opt {
-                        *last_hovered.borrow_mut() = Some(wl.target.clone());
-                        populate_hover_card(&hover_box_m, &card, &hover_pop_m, &nav_m);
-
-                        let loc = v.iter_location(&iter);
-                        let (px, py) = v.buffer_to_window_coords(
-                            gtk::TextWindowType::Widget,
-                            loc.x(),
-                            loc.y(),
-                        );
-                        let rect = gdk::Rectangle::new(px, py, loc.width().max(8), loc.height().max(18));
-                        hover_pop_m.set_pointing_to(Some(&rect));
-                        hover_pop_m.popup();
-                    }
+                let over_link = if let Some(iter) = v.iter_at_location(bx, by) {
+                    let char_off = iter.offset().max(0) as usize;
+                    let full = buf_m.text(&buf_m.start_iter(), &buf_m.end_iter(), false);
+                    wikilink_at_char_offset(&full, char_off).is_some()
                 } else {
-                    *last_hovered.borrow_mut() = None;
+                    false
+                };
+
+                hovering_wl.set(over_link);
+                let ctrl_held = ctrl
+                    .current_event_state()
+                    .contains(gdk::ModifierType::CONTROL_MASK);
+                let want_pointer = over_link && ctrl_held;
+
+                if want_pointer != ptr_active.get() {
+                    v.set_cursor_from_name(Some(if want_pointer { "pointer" } else { "text" }));
+                    ptr_active.set(want_pointer);
+                }
+            });
+
+            let view_weak_leave = view.downgrade();
+            let hovering_wl_leave = hovering_wikilink;
+            let ptr_active_leave = pointer_cursor_active;
+            motion.connect_leave(move |_| {
+                hovering_wl_leave.set(false);
+                if ptr_active_leave.get() {
+                    if let Some(v) = view_weak_leave.upgrade() {
+                        v.set_cursor_from_name(Some("text"));
+                        ptr_active_leave.set(false);
+                    }
                 }
             });
 
@@ -562,7 +659,7 @@ impl MarkdownEditor {
                         {
                             mutating_internal.set(true);
                             let mut end_it = buf.iter_at_mark(&buf.get_insert());
-                            let mut start_it = end_it.clone();
+                            let mut start_it = end_it;
                             start_it.backward_chars(rep.delete_chars_before_cursor as i32);
 
                             buf.begin_user_action();
@@ -664,7 +761,6 @@ impl MarkdownEditor {
             cached_spans,
             vault_index,
             autocomplete_popover,
-            hover_popover,
             prefs,
             compact_scrivenings,
             changed_signal,
@@ -673,7 +769,7 @@ impl MarkdownEditor {
         editor
     }
 
-    /// Attaches the active Vault's SQLite `VaultIndex` for `[[WikiLink]]` Autocomplete & Hover Previews.
+    /// Attaches the active Vault's SQLite `VaultIndex` for `[[WikiLink]]` Autocomplete & `Ctrl+Click`.
     pub fn set_vault_index(&self, index: Option<VaultIndex>) {
         *self.vault_index.borrow_mut() = index;
     }
@@ -681,7 +777,6 @@ impl MarkdownEditor {
     /// Loads document text from disk without triggering user-edit dirty flags or polluting Undo history.
     pub fn load_text(&self, content: &str) {
         self.autocomplete_popover.popdown();
-        self.hover_popover.popdown();
 
         self.buffer.block_signal(&self.changed_signal);
         self.buffer.begin_irreversible_action();
@@ -827,7 +922,13 @@ fn apply_live_preview_tags(
         let e_it = buf.iter_at_offset(span.end_char as i32);
 
         match span.kind {
-            LivePreviewKind::FrontmatterBlock | LivePreviewKind::SyntaxMarker => {
+            LivePreviewKind::FrontmatterBlock => {
+                let cursor_on_span = cursor_line >= span.start_line && cursor_line <= span.end_line;
+                if !cursor_on_span {
+                    buf.apply_tag(&tags.frontmatter_hidden, &s_it, &e_it);
+                }
+            }
+            LivePreviewKind::SyntaxMarker => {
                 // Reveal raw Markdown syntax markers when the cursor sits inside that span's line(s)!
                 let cursor_on_span = cursor_line >= span.start_line && cursor_line <= span.end_line;
                 if !cursor_on_span {
@@ -839,6 +940,7 @@ fn apply_live_preview_tags(
             LivePreviewKind::Heading3 => buf.apply_tag(&tags.h3, &s_it, &e_it),
             LivePreviewKind::Strong => buf.apply_tag(&tags.bold, &s_it, &e_it),
             LivePreviewKind::Emphasis => buf.apply_tag(&tags.italic, &s_it, &e_it),
+            LivePreviewKind::Underline => buf.apply_tag(&tags.underline, &s_it, &e_it),
             LivePreviewKind::Strikethrough => buf.apply_tag(&tags.strike, &s_it, &e_it),
             LivePreviewKind::InlineCode => buf.apply_tag(&tags.code, &s_it, &e_it),
             LivePreviewKind::BlockQuote => buf.apply_tag(&tags.quote, &s_it, &e_it),
@@ -853,20 +955,31 @@ fn refresh_syntax_visibility_for_cursor_line(
     tags: &LivePreviewTags,
     spans: &[LivePreviewSpan],
 ) {
-    buf.remove_tag(&tags.syntax_hidden, &buf.start_iter(), &buf.end_iter());
+    let start = buf.start_iter();
+    let end = buf.end_iter();
+    buf.remove_tag(&tags.syntax_hidden, &start, &end);
+    buf.remove_tag(&tags.frontmatter_hidden, &start, &end);
     let cursor_line = buf.iter_at_mark(&buf.get_insert()).line().max(0) as usize;
 
     for span in spans {
-        if matches!(
-            span.kind,
-            LivePreviewKind::FrontmatterBlock | LivePreviewKind::SyntaxMarker
-        ) {
-            let cursor_on_span = cursor_line >= span.start_line && cursor_line <= span.end_line;
-            if !cursor_on_span {
-                let s_it = buf.iter_at_offset(span.start_char as i32);
-                let e_it = buf.iter_at_offset(span.end_char as i32);
-                buf.apply_tag(&tags.syntax_hidden, &s_it, &e_it);
+        match span.kind {
+            LivePreviewKind::FrontmatterBlock => {
+                let cursor_on_span = cursor_line >= span.start_line && cursor_line <= span.end_line;
+                if !cursor_on_span {
+                    let s_it = buf.iter_at_offset(span.start_char as i32);
+                    let e_it = buf.iter_at_offset(span.end_char as i32);
+                    buf.apply_tag(&tags.frontmatter_hidden, &s_it, &e_it);
+                }
             }
+            LivePreviewKind::SyntaxMarker => {
+                let cursor_on_span = cursor_line >= span.start_line && cursor_line <= span.end_line;
+                if !cursor_on_span {
+                    let s_it = buf.iter_at_offset(span.start_char as i32);
+                    let e_it = buf.iter_at_offset(span.end_char as i32);
+                    buf.apply_tag(&tags.syntax_hidden, &s_it, &e_it);
+                }
+            }
+            _ => {}
         }
     }
 }
@@ -950,16 +1063,24 @@ fn rebuild_autocomplete_rows(
             btn.add_css_class("binder-row-active");
         }
 
-        let row = gtk::Box::new(gtk::Orientation::Vertical, 1);
+        let row = gtk::Box::new(gtk::Orientation::Vertical, 2);
         let top = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        let icon = if cand.is_worldbuilding { "🌍" } else { "📄" };
-        let title_lbl = gtk::Label::new(Some(&format!("{icon} {}", cand.title)));
+        let icon_name = if cand.is_worldbuilding {
+            "user-bookmarks-symbolic"
+        } else {
+            "document-text-symbolic"
+        };
+        let icon_img = gtk::Image::from_icon_name(icon_name);
+        icon_img.set_pixel_size(13);
+        icon_img.set_opacity(0.62);
+        let title_lbl = gtk::Label::new(Some(&cand.title));
         title_lbl.set_hexpand(true);
         title_lbl.set_halign(gtk::Align::Start);
         title_lbl.set_ellipsize(pango::EllipsizeMode::End);
 
-        let grp_lbl = gtk::Label::new(Some(&cand.group));
+        let grp_lbl = gtk::Label::new(Some(&humanize_group_name(&cand.group)));
         grp_lbl.add_css_class("word-pill");
+        top.append(&icon_img);
         top.append(&title_lbl);
         top.append(&grp_lbl);
         row.append(&top);
@@ -1009,81 +1130,59 @@ fn complete_wikilink_in_buffer(
     buf.end_user_action();
 }
 
-fn populate_hover_card(
-    hover_box: &gtk::Box,
-    card: &HoverPreviewData,
-    hover_pop: &gtk::Popover,
-    on_navigate: &Rc<dyn Fn(WikiLinkNavAction)>,
-) {
-    while let Some(child) = hover_box.first_child() {
-        hover_box.remove(&child);
+fn match_format_shortcut(key: gdk::Key, state: gdk::ModifierType) -> Option<FormatCommand> {
+    let ctrl = state.contains(gdk::ModifierType::CONTROL_MASK);
+    let alt = state.contains(gdk::ModifierType::ALT_MASK);
+    let super_mod = state.contains(gdk::ModifierType::SUPER_MASK);
+    let shift = state.contains(gdk::ModifierType::SHIFT_MASK);
+
+    if !ctrl || alt || super_mod {
+        return None;
     }
 
-    let badge = gtk::Label::new(Some(&card.category_badge));
-    badge.set_halign(gtk::Align::Start);
-    badge.add_css_class("section-heading");
-    hover_box.append(&badge);
-
-    let title = gtk::Label::new(Some(&card.title));
-    title.set_halign(gtk::Align::Start);
-    title.set_wrap(true);
-    title.add_css_class("heading");
-    hover_box.append(&title);
-
-    if !card.properties_line.is_empty() {
-        let props = gtk::Label::new(Some(&card.properties_line));
-        props.set_halign(gtk::Align::Start);
-        props.set_wrap(true);
-        props.add_css_class("inspector-stat-label");
-        hover_box.append(&props);
+    match (key, shift) {
+        (gdk::Key::b | gdk::Key::B, false) => Some(FormatCommand::Bold),
+        (gdk::Key::i | gdk::Key::I, false) => Some(FormatCommand::Italic),
+        (gdk::Key::u | gdk::Key::U, false) => Some(FormatCommand::Underline),
+        (gdk::Key::x | gdk::Key::X, true) => Some(FormatCommand::Strikethrough),
+        (gdk::Key::e | gdk::Key::E | gdk::Key::grave, false) => Some(FormatCommand::InlineCode),
+        (gdk::Key::l | gdk::Key::L, false) => Some(FormatCommand::WikiLink),
+        (gdk::Key::_1 | gdk::Key::KP_1, false) => Some(FormatCommand::Heading(1)),
+        (gdk::Key::_2 | gdk::Key::KP_2, false) => Some(FormatCommand::Heading(2)),
+        (gdk::Key::_3 | gdk::Key::KP_3, false) => Some(FormatCommand::Heading(3)),
+        (gdk::Key::_0 | gdk::Key::KP_0, false) => Some(FormatCommand::Heading(0)),
+        (gdk::Key::q | gdk::Key::Q | gdk::Key::period, true) | (gdk::Key::greater, _) => {
+            Some(FormatCommand::BlockQuote)
+        }
+        (gdk::Key::_8, true) | (gdk::Key::asterisk, _) => Some(FormatCommand::BulletList),
+        (gdk::Key::_7, true) | (gdk::Key::ampersand, _) => Some(FormatCommand::NumberedList),
+        (gdk::Key::minus, true) | (gdk::Key::underscore, _) => Some(FormatCommand::SceneBreak),
+        _ => None,
     }
+}
 
-    let summary_text = card
-        .synopsis
-        .as_deref()
-        .filter(|s| !s.is_empty())
-        .unwrap_or(&card.excerpt);
-    if !summary_text.is_empty() {
-        let summary = gtk::Label::new(Some(summary_text));
-        summary.set_halign(gtk::Align::Start);
-        summary.set_wrap(true);
-        hover_box.append(&summary);
+fn apply_format_to_buffer(buf: &gtk::TextBuffer, cmd: FormatCommand) {
+    let full = buf.text(&buf.start_iter(), &buf.end_iter(), false);
+    let (sel_start, sel_end) = match buf.selection_bounds() {
+        Some((s, e)) => (s.offset().max(0) as usize, e.offset().max(0) as usize),
+        None => {
+            let off = buf.iter_at_mark(&buf.get_insert()).offset().max(0) as usize;
+            (off, off)
+        }
+    };
+
+    if let Some(edit) = apply_format_command(&full, sel_start, sel_end, cmd) {
+        let mut s_it = buf.iter_at_offset(edit.replace_start_char as i32);
+        let mut e_it = buf.iter_at_offset(edit.replace_end_char as i32);
+
+        buf.begin_user_action();
+        buf.delete(&mut s_it, &mut e_it);
+        buf.insert(&mut s_it, &edit.replacement);
+        let new_s = buf.iter_at_offset(edit.new_sel_start_char as i32);
+        let new_e = buf.iter_at_offset(edit.new_sel_end_char as i32);
+        buf.select_range(&new_s, &new_e);
+        buf.end_user_action();
     }
-
-    let actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    actions.set_margin_top(4);
-
-    let open_btn = gtk::Button::with_label("Buka Catatan");
-    open_btn.add_css_class("flat");
-    {
-        let nav = on_navigate.clone();
-        let target_path = card.path.clone();
-        let pop_weak = hover_pop.downgrade();
-        open_btn.connect_clicked(move |_| {
-            if let Some(p) = pop_weak.upgrade() {
-                p.popdown();
-            }
-            nav(WikiLinkNavAction::OpenPrimary(target_path.clone()));
-        });
-    }
-
-    let split_btn = gtk::Button::with_label("Buka di Split View");
-    split_btn.add_css_class("suggested-action");
-    {
-        let nav = on_navigate.clone();
-        let target_path = card.path.clone();
-        let pop_weak = hover_pop.downgrade();
-        split_btn.connect_clicked(move |_| {
-            if let Some(p) = pop_weak.upgrade() {
-                p.popdown();
-            }
-            nav(WikiLinkNavAction::OpenInSplitView(target_path.clone()));
-        });
-    }
-
-    actions.append(&open_btn);
-    actions.append(&split_btn);
-    hover_box.append(&actions);
 }
 
 fn dim_color_for(is_dark: bool, is_sepia: bool) -> gdk::RGBA {
@@ -1142,3 +1241,101 @@ fn schedule_typewriter_scroll(view: &sourceview5::View, buf: &gtk::TextBuffer) {
         }
     });
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sample_vault_live_preview_layout_and_hit_testing_never_aborts() {
+        if gtk::init().is_err() {
+            // Headless environment without X11/Wayland display server; CI runs under `xvfb-run -a`.
+            return;
+        }
+
+        let editor = MarkdownEditor::new(|_| {}, |_| {});
+        let scroller = gtk::ScrolledWindow::new();
+        scroller.set_child(Some(&editor.view));
+
+        let win = gtk::Window::builder()
+            .default_width(960)
+            .default_height(720)
+            .child(&scroller)
+            .build();
+        win.present();
+
+        let vault_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/sample-vault");
+        let vault = loom_core::Vault::open(&vault_root).expect("open sample vault");
+        editor.set_vault_index(Some(vault.index.clone()));
+
+        let ctx = glib::MainContext::default();
+
+        for entry in &vault.entries {
+            let content = loom_core::read_text_file(&entry.path).expect("read markdown entry");
+            editor.load_text(&content);
+
+            // Let GtkSourceView syntax highlighting and GtkTextLayout / PangoLayout settle.
+            for _ in 0..40 {
+                if !ctx.iteration(false) {
+                    break;
+                }
+            }
+
+            // Sweep hit-testing across every Y coordinate (including `pixels_below_lines` gaps and
+            // below the last paragraph, which previously triggered GTK's invisible-byte-index bug).
+            for by in (-20..1400).step_by(3) {
+                for bx in [0, 48, 220, 520] {
+                    let _ = editor.view.iter_at_location(bx, by);
+                }
+            }
+
+            // Sweep cursor across every line in the buffer to test active-line syntax/YAML reveal.
+            let line_count = editor.buffer.line_count();
+            for line in 0..line_count {
+                if let Some(it) = editor.buffer.iter_at_line(line) {
+                    editor.buffer.place_cursor(&it);
+                    let _ = editor.view.iter_location(&it);
+                }
+            }
+
+            while ctx.iteration(false) {}
+        }
+
+        // Exercise live GTK4 buffer formatting commands (Bold, Italic, Underline, Strikethrough)
+        editor.load_text("Lonceng berbunyi pelan.\nBaris kedua.");
+        let tb = editor.buffer.upcast_ref::<gtk::TextBuffer>();
+        let s = tb.iter_at_offset(8);
+        let e = tb.iter_at_offset(16);
+        tb.select_range(&s, &e);
+        apply_format_to_buffer(tb, FormatCommand::Bold);
+        assert_eq!(editor.current_text(), "Lonceng **berbunyi** pelan.\nBaris kedua.");
+
+        apply_format_to_buffer(tb, FormatCommand::Italic);
+        assert_eq!(editor.current_text(), "Lonceng ***berbunyi*** pelan.\nBaris kedua.");
+
+        apply_format_to_buffer(tb, FormatCommand::Bold);
+        apply_format_to_buffer(tb, FormatCommand::Italic);
+        apply_format_to_buffer(tb, FormatCommand::Underline);
+        assert_eq!(
+            editor.current_text(),
+            "Lonceng <u>berbunyi</u> pelan.\nBaris kedua."
+        );
+
+        // Move cursor to line 1 so Hybrid Live-Preview collapses `<u>` & `</u>` and verify layout!
+        if let Some(line1) = editor.buffer.iter_at_line(1) {
+            editor.buffer.place_cursor(&line1);
+        }
+        for _ in 0..20 {
+            if !ctx.iteration(false) {
+                break;
+            }
+        }
+        for by in (0..220).step_by(5) {
+            let _ = editor.view.iter_at_location(48, by);
+        }
+
+        win.close();
+    }
+}
+

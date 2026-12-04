@@ -4,6 +4,8 @@ use relm4::factory::{DynamicIndex, FactoryComponent, FactorySender};
 use relm4::gtk;
 use relm4::gtk::prelude::*;
 
+use crate::i18n::humanize_group_name;
+
 #[derive(Debug, Clone)]
 pub struct BacklinkRowInit {
     pub source_path: PathBuf,
@@ -29,7 +31,7 @@ pub enum BacklinkRowOutput {
 pub struct BacklinkRowItem {
     pub source_path: PathBuf,
     pub source_title: String,
-    pub source_group: String,
+    pub source_group_display: String,
     pub line_number: usize,
     pub context_snippet: String,
 }
@@ -45,7 +47,7 @@ impl FactoryComponent for BacklinkRowItem {
     view! {
         root = gtk::Box {
             set_orientation: gtk::Orientation::Vertical,
-            set_spacing: 3,
+            set_spacing: 4,
             add_css_class: "snapshot-row",
 
             gtk::Box {
@@ -59,19 +61,30 @@ impl FactoryComponent for BacklinkRowItem {
 
                     gtk::Box {
                         set_orientation: gtk::Orientation::Vertical,
-                        set_spacing: 2,
+                        set_spacing: 3,
 
-                        gtk::Label {
-                            set_label: &format!("🔗 {} ({} : brs {})", self.source_title, self.source_group, self.line_number),
-                            set_halign: gtk::Align::Start,
-                            set_ellipsize: gtk::pango::EllipsizeMode::End,
+                        gtk::Box {
+                            set_orientation: gtk::Orientation::Horizontal,
+                            set_spacing: 6,
+
+                            gtk::Label {
+                                set_label: &self.source_title,
+                                set_hexpand: true,
+                                set_halign: gtk::Align::Start,
+                                set_ellipsize: gtk::pango::EllipsizeMode::End,
+                            },
+
+                            gtk::Label {
+                                set_label: &format!("{} · line {}", self.source_group_display, self.line_number),
+                                add_css_class: "word-pill",
+                            },
                         },
 
                         gtk::Label {
-                            set_label: &format!("“{}”", self.context_snippet),
+                            set_label: &self.context_snippet,
                             set_halign: gtk::Align::Start,
                             set_wrap: true,
-                            add_css_class: "inspector-stat-label",
+                            add_css_class: "backlink-quote",
                         },
                     },
                 },
@@ -79,8 +92,9 @@ impl FactoryComponent for BacklinkRowItem {
                 gtk::Button {
                     set_icon_name: "view-dual-symbolic",
                     add_css_class: "flat",
+                    add_css_class: "compact-icon-btn",
                     set_valign: gtk::Align::Center,
-                    set_tooltip_text: Some("Buka adegan penaut di Split View sebelah kanan"),
+                    set_tooltip_text: Some("Open in Split View"),
                     connect_clicked => BacklinkRowMsg::OpenSplitClicked,
                 },
             },
@@ -88,10 +102,11 @@ impl FactoryComponent for BacklinkRowItem {
     }
 
     fn init_model(init: Self::Init, _index: &DynamicIndex, _sender: FactorySender<Self>) -> Self {
+        let source_group_display = humanize_group_name(&init.source_group);
         Self {
             source_path: init.source_path,
             source_title: init.source_title,
-            source_group: init.source_group,
+            source_group_display,
             line_number: init.line_number,
             context_snippet: init.context_snippet,
         }
@@ -165,7 +180,7 @@ impl FactoryComponent for SnapshotRowItem {
                 },
 
                 gtk::Label {
-                    set_label: &format!("{} • {} kata ({})", self.created_at, self.words, self.delta_text),
+                    set_label: &format!("{}  ·  {} words ({})", self.created_at, self.words, self.delta_text),
                     set_halign: gtk::Align::Start,
                     set_ellipsize: gtk::pango::EllipsizeMode::End,
                     add_css_class: "inspector-stat-label",
@@ -173,10 +188,11 @@ impl FactoryComponent for SnapshotRowItem {
             },
 
             gtk::Button {
-                set_label: "Pulihkan",
+                set_icon_name: "document-revert-symbolic",
                 add_css_class: "flat",
+                add_css_class: "compact-icon-btn",
                 set_valign: gtk::Align::Center,
-                set_tooltip_text: Some("Pulihkan versi snapshot ini (otomatis menyimpan backup versi saat ini)"),
+                set_tooltip_text: Some("Restore this version (backs up the current version first)"),
                 connect_clicked => SnapshotRowMsg::RestoreClicked,
             },
         }
@@ -211,11 +227,13 @@ pub struct TrashRowInit {
 #[derive(Debug, Clone)]
 pub enum TrashRowMsg {
     RestoreClicked,
+    DeleteClicked,
 }
 
 #[derive(Debug, Clone)]
 pub enum TrashRowOutput {
     RestoreFromTrash(String),
+    DeleteFromTrash(String),
 }
 
 #[derive(Debug)]
@@ -259,10 +277,18 @@ impl FactoryComponent for TrashRowItem {
             },
 
             gtk::Button {
-                set_label: "Pulihkan",
-                add_css_class: "suggested-action",
+                set_label: "Restore",
+                add_css_class: "flat",
                 set_valign: gtk::Align::Center,
                 connect_clicked => TrashRowMsg::RestoreClicked,
+            },
+
+            gtk::Button {
+                set_icon_name: "user-trash-symbolic",
+                add_css_class: "flat",
+                set_valign: gtk::Align::Center,
+                set_tooltip_text: Some("Delete permanently"),
+                connect_clicked => TrashRowMsg::DeleteClicked,
             },
         }
     }
@@ -279,6 +305,9 @@ impl FactoryComponent for TrashRowItem {
         match msg {
             TrashRowMsg::RestoreClicked => {
                 let _ = sender.output(TrashRowOutput::RestoreFromTrash(self.id.clone()));
+            }
+            TrashRowMsg::DeleteClicked => {
+                let _ = sender.output(TrashRowOutput::DeleteFromTrash(self.id.clone()));
             }
         }
     }

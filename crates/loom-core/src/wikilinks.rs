@@ -49,10 +49,7 @@ pub fn normalize_link_key(input: &str) -> String {
         .chars()
         .map(|c| {
             if c.is_alphanumeric() {
-                for lower in c.to_lowercase() {
-                    return lower;
-                }
-                c
+                c.to_lowercase().next().unwrap_or(c)
             } else {
                 '-'
             }

@@ -3374,12 +3374,14 @@ impl SimpleComponent for App {
                                             gtk::ScrolledWindow {
                                                 set_hexpand: true,
                                                 set_vexpand: true,
-                                                set_hscrollbar_policy: gtk::PolicyType::Never,
+                                                set_hscrollbar_policy: gtk::PolicyType::Automatic,
                                                 #[wrap(Some)]
                                                 set_child = &adw::Clamp {
                                                     #[watch]
                                                     set_maximum_size: model.appearance.max_line_width_px.clamp(400, 1200) as i32 + 80,
                                                     set_tightening_threshold: 0,
+                                                    #[watch]
+                                                    set_width_request: model.appearance.max_line_width_px.clamp(400, 1200) as i32 + 80,
                                                     set_child: Some(source_view),
                                                 },
                                             },
@@ -3391,12 +3393,14 @@ impl SimpleComponent for App {
                                             set_visible: model.center_state() == CenterState::Scrivenings,
                                             set_hexpand: true,
                                             set_vexpand: true,
-                                            set_hscrollbar_policy: gtk::PolicyType::Never,
+                                            set_hscrollbar_policy: gtk::PolicyType::Automatic,
                                             #[wrap(Some)]
                                             set_child = &adw::Clamp {
                                                 #[watch]
                                                 set_maximum_size: model.appearance.max_line_width_px.clamp(400, 1200) as i32 + 80,
                                                 set_tightening_threshold: 0,
+                                                #[watch]
+                                                set_width_request: model.appearance.max_line_width_px.clamp(400, 1200) as i32 + 80,
                                                 set_child: Some(scrivenings_container),
                                             },
                                         },

@@ -1,0 +1,49 @@
+# Maintainer: Loom contributors
+# Development package: builds the latest commit on the upstream main branch.
+pkgname=loom-novel-git
+pkgver=0.1.0.r0.g0000000
+pkgrel=1
+pkgdesc='Local-first Markdown writing studio for novels and worldbuilding'
+arch=('x86_64' 'aarch64')
+url='https://github.com/Indrawan007/Loom'
+license=('GPL-3.0-or-later' 'MIT')
+depends=('gtk4' 'libadwaita' 'gtksourceview5' 'gcc-libs' 'glibc')
+makedepends=('git' 'rust' 'cargo' 'pkgconf')
+optdepends=('typst: Unicode PDF export through the Typst compiler')
+provides=('loom-novel')
+conflicts=('loom-novel')
+source=('loom::git+https://github.com/Indrawan007/Loom.git#branch=main')
+sha256sums=('SKIP')
+
+pkgver() {
+    cd "$srcdir/loom"
+    local version
+    version=$(sed -n '/^\[workspace.package\]/,/^\[/{s/^version = "\([^"]*\)"/\1/p;}' Cargo.toml)
+    printf '%s.r%s.g%s' "$version" "$(git rev-list --count HEAD)" "$(git rev-parse --short=8 HEAD)"
+}
+
+prepare() {
+    cd "$srcdir/loom"
+    export CARGO_HOME="$srcdir/cargo-home"
+    cargo fetch
+}
+
+build() {
+    cd "$srcdir/loom"
+    export CARGO_HOME="$srcdir/cargo-home"
+    cargo build --release --offline -p loom-app
+}
+
+check() {
+    cd "$srcdir/loom"
+    export CARGO_HOME="$srcdir/cargo-home"
+    cargo test --offline -p loom-core
+}
+
+package() {
+    cd "$srcdir/loom"
+    install -Dm755 target/release/loom "$pkgdir/usr/bin/loom"
+    install -Dm644 packaging/io.github.indrawan007.Loom.desktop "$pkgdir/usr/share/applications/io.github.indrawan007.Loom.desktop"
+    install -Dm644 packaging/io.github.indrawan007.Loom.metainfo.xml "$pkgdir/usr/share/metainfo/io.github.indrawan007.Loom.metainfo.xml"
+    install -Dm644 packaging/io.github.indrawan007.Loom.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/io.github.indrawan007.Loom.svg"
+}

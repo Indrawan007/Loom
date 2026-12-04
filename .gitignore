@@ -20,3 +20,8 @@
 **/.loom/index.db-shm
 **/.loom/index.db-wal
 **/.loom/*.tmp
+
+# Arch makepkg artifacts
+/packaging/arch/src/
+/packaging/arch/pkg/
+/packaging/arch/*.pkg.tar*

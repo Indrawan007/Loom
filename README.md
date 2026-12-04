@@ -74,6 +74,19 @@ Pastikan paket *development headers* untuk **GTK4**, **Libadwaita**, dan **GtkSo
   ```
 *(Opsional: pasang paket `typst` jika ingin kompilasi PDF menggunakan mesin sistem Typst secara langsung).*
 
+## Instalasi di Arch Linux
+
+Repository menyediakan paket pengembangan `loom-novel-git` untuk Arch Linux dan turunannya. Paket ini membangun kode dari branch **main** upstream (bukan perubahan lokal yang belum di-merge); paket ini belum dipublikasikan di AUR. Diperlukan koneksi internet untuk mengambil source dan dependensi Rust.
+
+```bash
+sudo pacman -S --needed base-devel git
+git clone https://github.com/Indrawan007/Loom.git
+cd Loom/packaging/arch
+makepkg -si
+```
+
+Jalankan `loom` dari terminal atau buka **Loom** dari menu aplikasi. Untuk memperbarui, jalankan kembali `makepkg -si` dari direktori tersebut. Untuk menghapusnya, gunakan `sudo pacman -R loom-novel-git`. Paket opsional `typst` memungkinkan ekspor PDF yang mendukung lebih banyak karakter Unicode.
+
 ## Menjalankan, Menguji, & Membangun Paket Flatpak
 
 1. **Jalankan seluruh *unit & integration test* pada `loom-core` (termasuk pengujian ekspor EPUB, PDF, DOCX, MD, & Typst):**

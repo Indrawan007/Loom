@@ -33,6 +33,7 @@ pub enum WikiLinkNavAction {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EditorPrefs {
     pub live_preview: bool,
+    pub reader_mode: bool,
     pub focus_mode: bool,
     pub typewriter_scrolling: bool,
     pub smart_typography: bool,
@@ -45,6 +46,7 @@ impl Default for EditorPrefs {
     fn default() -> Self {
         Self {
             live_preview: true,
+            reader_mode: false,
             focus_mode: false,
             typewriter_scrolling: false,
             smart_typography: true,
@@ -439,6 +441,9 @@ impl MarkdownEditor {
 
                 // Markdown Formatting Shortcuts (`Ctrl+B`, `Ctrl+I`, `Ctrl+U`, `Ctrl+Shift+X`, etc.)
                 if let Some(cmd) = match_format_shortcut(key, state) {
+                    if view_weak_press.upgrade().is_some_and(|view| !view.is_editable()) {
+                        return glib::Propagation::Stop;
+                    }
                     ac_state_k.borrow_mut().is_open = false;
                     ac_pop_k.popdown();
                     apply_format_to_buffer(buf_k.upcast_ref::<gtk::TextBuffer>(), cmd);
@@ -679,7 +684,7 @@ impl MarkdownEditor {
                 // Recompute Hybrid Live-Preview spans from `pulldown-cmark`
                 if current_prefs.live_preview {
                     let spans = compute_live_preview_spans(&final_text);
-                    apply_live_preview_tags(text_buf, &lp_tags, &spans);
+                    apply_live_preview_tags(text_buf, &lp_tags, &spans, current_prefs.reader_mode);
                     *cached_spans.borrow_mut() = spans;
                 }
 
@@ -728,7 +733,9 @@ impl MarkdownEditor {
 
                 if current_prefs.live_preview {
                     let spans = cached_spans.borrow();
-                    refresh_syntax_visibility_for_cursor_line(text_buf, &lp_tags, &spans);
+                    if !current_prefs.reader_mode {
+                        refresh_syntax_visibility_for_cursor_line(text_buf, &lp_tags, &spans);
+                    }
                 }
 
                 if current_prefs.focus_mode {
@@ -795,7 +802,7 @@ impl MarkdownEditor {
         let current_prefs = self.prefs.get();
         if current_prefs.live_preview {
             let spans = compute_live_preview_spans(content);
-            apply_live_preview_tags(text_buf, &self.lp_tags, &spans);
+            apply_live_preview_tags(text_buf, &self.lp_tags, &spans, current_prefs.reader_mode);
             *self.cached_spans.borrow_mut() = spans;
         } else {
             self.lp_tags.clear_all(text_buf);
@@ -827,7 +834,7 @@ impl MarkdownEditor {
         let current_prefs = self.prefs.get();
         if current_prefs.live_preview {
             let spans = compute_live_preview_spans(content);
-            apply_live_preview_tags(text_buf, &self.lp_tags, &spans);
+            apply_live_preview_tags(text_buf, &self.lp_tags, &spans, current_prefs.reader_mode);
             *self.cached_spans.borrow_mut() = spans;
         }
         if current_prefs.focus_mode {
@@ -850,6 +857,9 @@ impl MarkdownEditor {
     /// Updates Hybrid Live-Preview, Focus Mode, Typewriter Scrolling, Smart Typography, and Color Scheme.
     pub fn apply_prefs(&self, new_prefs: EditorPrefs) {
         self.prefs.set(new_prefs);
+        self.view.set_editable(!new_prefs.reader_mode);
+        self.view.set_cursor_visible(!new_prefs.reader_mode);
+        if new_prefs.reader_mode { self.autocomplete_popover.popdown(); }
 
         // 1. Color scheme for GtkSourceView syntax highlighting
         let manager = sourceview5::StyleSchemeManager::default();
@@ -874,7 +884,7 @@ impl MarkdownEditor {
         if new_prefs.live_preview {
             let raw = self.current_text();
             let spans = compute_live_preview_spans(&raw);
-            apply_live_preview_tags(text_buf, &self.lp_tags, &spans);
+            apply_live_preview_tags(text_buf, &self.lp_tags, &spans, new_prefs.reader_mode);
             *self.cached_spans.borrow_mut() = spans;
         } else {
             self.lp_tags.clear_all(text_buf);
@@ -913,6 +923,7 @@ fn apply_live_preview_tags(
     buf: &gtk::TextBuffer,
     tags: &LivePreviewTags,
     spans: &[LivePreviewSpan],
+    reader_mode: bool,
 ) {
     tags.clear_all(buf);
     let cursor_line = buf.iter_at_mark(&buf.get_insert()).line().max(0) as usize;
@@ -924,14 +935,14 @@ fn apply_live_preview_tags(
         match span.kind {
             LivePreviewKind::FrontmatterBlock => {
                 let cursor_on_span = cursor_line >= span.start_line && cursor_line <= span.end_line;
-                if !cursor_on_span {
+                if reader_mode || !cursor_on_span {
                     buf.apply_tag(&tags.frontmatter_hidden, &s_it, &e_it);
                 }
             }
             LivePreviewKind::SyntaxMarker => {
                 // Reveal raw Markdown syntax markers when the cursor sits inside that span's line(s)!
                 let cursor_on_span = cursor_line >= span.start_line && cursor_line <= span.end_line;
-                if !cursor_on_span {
+                if reader_mode || !cursor_on_span {
                     buf.apply_tag(&tags.syntax_hidden, &s_it, &e_it);
                 }
             }
@@ -1334,6 +1345,22 @@ mod tests {
         for by in (0..220).step_by(5) {
             let _ = editor.view.iter_at_location(48, by);
         }
+
+        // Reader mode leaves buffer contents intact while preventing interactive edits.
+        editor.load_text("# Chapter\n\n**A story**.\n");
+        let before = editor.current_text();
+        let mut prefs = editor.prefs.get();
+        prefs.live_preview = true;
+        prefs.reader_mode = true;
+        editor.apply_prefs(prefs);
+        assert!(!editor.view.is_editable());
+        assert!(!editor.view.is_cursor_visible());
+        assert_eq!(editor.current_text(), before);
+        prefs.reader_mode = false;
+        editor.apply_prefs(prefs);
+        assert!(editor.view.is_editable());
+        assert!(editor.view.is_cursor_visible());
+        assert_eq!(editor.current_text(), before);
 
         win.close();
     }

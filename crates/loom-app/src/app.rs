@@ -155,6 +155,7 @@ pub enum AppMsg {
     ExitZenMode,
     /// Toggles Hybrid Live-Preview vs Pure Source Mode (`Ctrl+M`).
     ToggleLivePreview,
+    ToggleReaderMode,
     /// Toggles Focus Mode paragraph dimming (`Ctrl+Shift+F`).
     ToggleFocusMode,
     /// Toggles Typewriter vertical centering (`Ctrl+Shift+T`).
@@ -548,6 +549,7 @@ pub struct App {
     distraction_free: bool,
     prev_sidebars: (bool, bool),
     live_preview: bool,
+    reader_mode: bool,
     focus_mode: bool,
     typewriter_mode: bool,
     smart_typography: bool,
@@ -574,7 +576,8 @@ impl App {
 
     fn current_editor_prefs(&self) -> EditorPrefs {
         EditorPrefs {
-            live_preview: self.live_preview,
+            live_preview: self.live_preview || self.reader_mode,
+            reader_mode: self.reader_mode,
             focus_mode: self.focus_mode,
             typewriter_scrolling: self.typewriter_mode,
             smart_typography: self.smart_typography,
@@ -590,6 +593,11 @@ impl App {
         self.editor.apply_prefs(prefs);
         self.split_editor.apply_prefs(prefs);
         self.scrivenings.apply_prefs(prefs);
+        self.frontmatter_bar.container.set_sensitive(!self.reader_mode);
+        self.inspector_controls.status_dropdown.set_sensitive(!self.reader_mode);
+        self.inspector_controls.pov_entry.set_editable(!self.reader_mode);
+        self.inspector_controls.synopsis_view.set_editable(!self.reader_mode);
+        self.inspector_controls.notes_view.set_editable(!self.reader_mode);
     }
 
     fn apply_typography_css_and_margins(&self) {
@@ -2506,6 +2514,21 @@ impl SimpleComponent for App {
                                         set_spacing: 3,
                                         add_css_class: "popover-surface-card",
 
+                                        gtk::Button {
+                                            add_css_class: "flat",
+                                            add_css_class: "studio-mode-row",
+                                            set_tooltip_text: Some("Read without editing (Ctrl+Shift+R)"),
+                                            connect_clicked => AppMsg::ToggleReaderMode,
+                                            gtk::Box {
+                                                set_orientation: gtk::Orientation::Horizontal,
+                                                set_spacing: 10,
+                                                gtk::Image { set_icon_name: Some("document-open-symbolic"), set_pixel_size: 15, },
+                                                gtk::Label { set_label: "Reader Mode", set_hexpand: true, set_halign: gtk::Align::Start, add_css_class: "studio-mode-title", },
+                                                gtk::Label { set_label: "Ctrl+Shift+R", add_css_class: "kbd-pill", },
+                                                gtk::Label { #[watch] set_label: if model.reader_mode { "ON" } else { "OFF" }, },
+                                            },
+                                        },
+
                                         // Mode 1: Hybrid Live-Preview
                                         gtk::Button {
                                             add_css_class: "flat",
@@ -2842,7 +2865,14 @@ impl SimpleComponent for App {
 
                             gtk::Label {
                                 #[watch]
-                                set_visible: !model.live_preview,
+                                set_visible: model.reader_mode,
+                                set_label: "Reader · Read-only",
+                                add_css_class: "statusbar-pill",
+                            },
+
+                            gtk::Label {
+                                #[watch]
+                                set_visible: !model.live_preview && !model.reader_mode,
                                 set_label: "Source",
                                 add_css_class: "statusbar-pill",
                             },
@@ -4155,6 +4185,7 @@ impl SimpleComponent for App {
             distraction_free: false,
             prev_sidebars: (false, false),
             live_preview: true,
+            reader_mode: false,
             focus_mode: false,
             typewriter_mode: false,
             smart_typography: true,
@@ -5286,6 +5317,13 @@ impl SimpleComponent for App {
                 }
             }
 
+            AppMsg::ToggleReaderMode => {
+                self.reader_mode = !self.reader_mode;
+                if self.reader_mode { self.show_corkboard = false; }
+                self.apply_all_editor_prefs();
+                self.notify_toast(if self.reader_mode { "Reader Mode on — documents are read-only (Ctrl+Shift+R to exit)" } else { "Reader Mode off — editing enabled" });
+            }
+
             AppMsg::ToggleLivePreview => {
                 self.live_preview = !self.live_preview;
                 self.apply_all_editor_prefs();
@@ -5348,6 +5386,7 @@ impl SimpleComponent for App {
             }
 
             AppMsg::ToggleCorkboard => {
+                if self.reader_mode { self.notify_toast("Exit Reader Mode to edit the Corkboard."); return; }
                 if self.vault.is_none() {
                     return;
                 }
@@ -5361,6 +5400,7 @@ impl SimpleComponent for App {
             }
 
             AppMsg::OpenChapterCorkboard(chapter) => {
+                if self.reader_mode { self.notify_toast("Exit Reader Mode to edit the Corkboard."); return; }
                 if self.vault.is_none() {
                     return;
                 }

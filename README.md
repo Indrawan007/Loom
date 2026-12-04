@@ -108,6 +108,10 @@ Pastikan paket *development headers* untuk **GTK4**, **Libadwaita**, dan **GtkSo
 | `Ctrl + Shift + 7` | Toggle **Numbered List** (`1. `) |
 | `Ctrl + Shift + -` | Sisipkan **Pemisah Adegan (*Scene Break*)** (`*  *  *`) |
 
+### Reader Mode
+
+Use **Ctrl+Shift+R** or **Appearance → Writing Modes → Reader Mode** to read the current scene, chapter (Scrivenings), or split reference without editing text. Reader Mode renders Markdown and disables editor formatting and metadata edits; press the shortcut again to return to editing. This is an editor safeguard, not a vault-wide lock: file operations such as Trash and snapshot restore remain available.
+
 ### Navigasi, Tampilan, & Proyek
 
 | Pintasan | Fungsi |
@@ -117,6 +121,7 @@ Pastikan paket *development headers* untuk **GTK4**, **Libadwaita**, dan **GtkSo
 | `Ctrl + Shift + C` | Toggle **Corkboard View** (papan kartu adegan interaktif dengan *Drag-and-Drop*) |
 | `Ctrl + Shift + E` | Buka **The Compiler** (ekspor buku ke `.epub`, `.pdf`, `.docx`, `.md`, atau `.typ`) |
 | `Ctrl + K` / `Ctrl + P` | Buka **Quick Switcher** (lompat cepat ke adegan, karakter, lokasi, atau `#tag`) |
+| `Ctrl + Shift + R` | Toggle **Reader Mode** (read-only editor) |
 | `Ctrl + M` | Toggle **Hybrid Live-Preview** / *Source Mode* |
 | `Ctrl + Shift + \` | Toggle **Split View** (editor referensi berdampingan di sisi kanan) |
 | `Ctrl + O` | Buka folder *Vault* lokal |

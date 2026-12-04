@@ -19,6 +19,7 @@ pub fn install_window_shortcuts(window: &impl IsA<gtk::Widget>, sender: &Compone
         ("<Control>k", AppMsg::ToggleQuickSwitcher),
         ("<Control>p", AppMsg::ToggleQuickSwitcher),
         ("<Control>m", AppMsg::ToggleLivePreview),
+        ("<Control><Shift>r", AppMsg::ToggleReaderMode),
         ("<Control><Shift>backslash", AppMsg::ToggleSplitView),
         ("<Control><Shift>d", AppMsg::ToggleDistractionFree),
         ("F11", AppMsg::ToggleDistractionFree),

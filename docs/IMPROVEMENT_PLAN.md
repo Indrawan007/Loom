@@ -5,7 +5,12 @@
 > (kualitas kode) → Batch 3 (produk & rilis). Setiap batch diverifikasi terpisah
 > sebelum lanjut ke batch berikutnya.
 >
-> Status: `[x]` selesai · `[ ]` belum · `[~]` berjalan / butuh verifikasi lokal
+> Status: `[x]` selesai & terverifikasi · `[ ]` belum · `[~]` berjalan / sebagian
+>
+> Verifikasi kompilasi memakai CI GitHub Actions (`.github/workflows/ci.yml`)
+> karena sandbox pengembangan tidak punya `cargo`. Rangkaian CI hijau pada commit
+> `b7d07c8`: clippy `-D warnings`, test workspace di Xvfb, smoke-launch GUI,
+> validasi packaging Freedesktop/AppStream, dan validator sample vault.
 
 ---
 
@@ -30,12 +35,12 @@
 
 | # | Perbaikan | Status |
 |---|-----------|--------|
-| 2.1 | Pecah `crates/loom-app/src/app.rs` (5.589 baris) bertahap per tanggung jawab, misalnya: `state.rs` (model & enum), `dialogs.rs`, `watcher.rs`, `vault_ops.rs`. Satu ekstraksi per PR, tanpa ubah perilaku. **Peta baris & urutan pecah** di `AUDIT_BATCH2.md` §3. **Langkah 1 selesai:** enum `AppTheme`/`CenterState`/`InspectorTab` + helper `non_empty_trimmed`/`vault_contains` → `crates/loom-app/src/state.rs` (tanpa GTK). **Langkah 2 selesai:** `popdown_parent_popover`, `confirm_trash`, `build_lore_popover`, `build_snapshot_popover`, `build_targets_popover` → `crates/loom-app/src/popovers.rs` (app.rs 5.589 → 5.277 baris). **Langkah 3 selesai:** `InspectorControls` + `buffer_text` → `inspector_controls.rs`, `QuickSwitcherWidgets` → `quick_switcher.rs` (app.rs 5.010 baris). **Langkah 4 selesai:** enum `AppMsg` (153 baris) → `messages.rs`, di-re-export `pub use` dari `app.rs` sehingga 190 pemakaian dan 9 modul pemanggil tidak berubah (app.rs 4.860 baris). **Langkah 5 selesai:** 9 fungsi presentasi murni dari `impl App` → `text_summary.rs` (tanpa GTK), dengan 4 unit test pertama di `loom-app` (app.rs kini 4.790 baris). Berikutnya: kelompok rebuild list, lalu save/conflict (butuh akses field privat → tetap method `App` atau pecah struct `App` dulu). Perlu `cargo check`/`cargo test` lokal | [~] |
+| 2.1 | Pecah `crates/loom-app/src/app.rs` (5.589 baris) bertahap per tanggung jawab, misalnya: `state.rs` (model & enum), `dialogs.rs`, `watcher.rs`, `vault_ops.rs`. Satu ekstraksi per PR, tanpa ubah perilaku. **Peta baris & urutan pecah** di `AUDIT_BATCH2.md` §3. **Langkah 1 selesai:** enum `AppTheme`/`CenterState`/`InspectorTab` + helper `non_empty_trimmed`/`vault_contains` → `crates/loom-app/src/state.rs` (tanpa GTK). **Langkah 2 selesai:** `popdown_parent_popover`, `confirm_trash`, `build_lore_popover`, `build_snapshot_popover`, `build_targets_popover` → `crates/loom-app/src/popovers.rs` (app.rs 5.589 → 5.277 baris). **Langkah 3 selesai:** `InspectorControls` + `buffer_text` → `inspector_controls.rs`, `QuickSwitcherWidgets` → `quick_switcher.rs` (app.rs 5.010 baris). **Langkah 4 selesai:** enum `AppMsg` (153 baris) → `messages.rs`, di-re-export `pub use` dari `app.rs` sehingga 190 pemakaian dan 9 modul pemanggil tidak berubah (app.rs 4.860 baris). **Langkah 5 selesai:** 9 fungsi presentasi murni dari `impl App` → `text_summary.rs` (tanpa GTK), dengan 4 unit test pertama di `loom-app` (app.rs kini 4.790 baris). Berikutnya: kelompok rebuild list, lalu save/conflict (butuh akses field privat → tetap method `App` atau pecah struct `App` dulu). Perlu `cargo check`/`cargo test` lokal Berikutnya: kelompok rebuild list, lalu save/conflict (butuh akses field privat → tetap method `App` atau pecah struct `App` dulu). **Terverifikasi hijau di CI** (clippy `-D warnings`, test, smoke-launch) | [~] |
 | 2.2 | Pecah modul besar di `loom-core` bila perlu: `compiler.rs` (1.590 baris), `vault.rs` (1.069 baris), `pdf_export.rs` (966 baris). **Hasil audit: tidak mendesak** — modul kohesif & ter-cover test | [x] |
-| 2.3 | Tambah unit test untuk logika murni di `loom-app` (saat ini test hampir hanya di `loom-core`; GUI hanya teruji lewat smoke-launch CI) — terblokir tanpa `cargo` | [ ] |
-| 2.4 | Audit `unwrap()`/`expect()` di luar kode test — **selesai**: hanya 11 titik di kode produksi, 10 di antaranya aman; 1 titik berisiko (`app.rs:1235`) **sudah diperbaiki** menjadi `let-else` defensif. Detail di `AUDIT_BATCH2.md` §1, perlu `cargo check` | [~] |
-| 2.5 | Audit dependensi — **selesai**: alasan pin `docx-rs` didokumentasikan di `Cargo.toml`; temuan baru `Cargo.lock` belum di-commit (perlu `cargo generate-lockfile`). Detail di `AUDIT_BATCH2.md` §2 | [~] |
-| 2.6 | Jalankan `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, dan `cargo test --workspace` lokal; pastikan hijau sebelum Batch 3 — terblokir tanpa `cargo`. Skrip bantu: `bash scripts/verify-batch2.sh` (jalankan di mesin dengan Rust + GTK4) | [ ] |
+| 2.3 | Tambah unit test untuk logika murni di `loom-app` (saat ini test hampir hanya di `loom-core`; GUI hanya teruji lewat smoke-launch CI) — terblokir tanpa `cargo` **Sebagian selesai**: `text_summary.rs` menambah 4 unit test logika murni di `loom-app`; sisanya tetap butuh `cargo` untuk eksplorasi | [~] |
+| 2.4 | Audit `unwrap()`/`expect()` di luar kode test — **selesai**: hanya 11 titik di kode produksi, 10 di antaranya aman; 1 titik berisiko (`app.rs:1235`) **sudah diperbaiki** menjadi `let-else` defensif. Detail di `AUDIT_BATCH2.md` §1, perlu `cargo check` Detail di `AUDIT_BATCH2.md` §1. **Terverifikasi hijau di CI** | [x] |
+| 2.5 | Audit dependensi — **selesai**: alasan pin `docx-rs` didokumentasikan di `Cargo.toml`; temuan baru `Cargo.lock` belum di-commit (perlu `cargo generate-lockfile`). Detail di `AUDIT_BATCH2.md` §2 Detail di `AUDIT_BATCH2.md` §2. Sisa pekerjaan = commit `Cargo.lock` (lihat 3.8) | [~] |
+| 2.6 | Jalankan `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, dan `cargo test --workspace` lokal; pastikan hijau sebelum Batch 3 — terblokir tanpa `cargo`. Skrip bantu: `bash scripts/verify-batch2.sh` (jalankan di mesin dengan Rust + GTK4) **Terverifikasi via CI GitHub Actions** pada commit `b7d07c8`: clippy `-D warnings`, test workspace di Xvfb, smoke-launch GUI, validasi packaging, dan validator sample vault — semuanya hijau. Skrip lokal: `bash scripts/verify-batch2.sh` | [x] |
 
 ## Batch 3 — Produk & Rilis
 
@@ -48,6 +53,7 @@
 | 3.5 | Putuskan strategi platform: tetap Linux-only (GTK4) atau mulai rencanakan Windows/macOS — dokumentasikan di PRD | [ ] |
 | 3.6 | Siapkan rilis alpha pertama: tag `v0.1.0-alpha.1`, artefak Flatpak, dan catatan rilis GitHub | [ ] |
 | 3.7 | Dogfooding otomatis: `scripts/check-sample-vault.py` memvalidasi `examples/sample-vault` (frontmatter, ULID unik, semua `[[WikiLink]]` resolvable, `manuscript_order` konsisten) dan dijalankan di CI | [x] |
+| 3.8 | Commit `Cargo.lock` ke repo agar build reproduksibel dan manifest Flatpak bisa memakai `cargo build --locked` (sekarang sengaja dilepas dengan komentar di `packaging/*.yml`). Jalankan `cargo generate-lockfile` di mesin dengan Rust + GTK4 | [ ] |
 
 ---
 

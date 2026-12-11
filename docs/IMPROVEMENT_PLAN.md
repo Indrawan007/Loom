@@ -30,7 +30,7 @@
 
 | # | Perbaikan | Status |
 |---|-----------|--------|
-| 2.1 | Pecah `crates/loom-app/src/app.rs` (5.589 baris) bertahap per tanggung jawab, misalnya: `state.rs` (model & enum), `dialogs.rs`, `watcher.rs`, `vault_ops.rs`. Satu ekstraksi per PR, tanpa ubah perilaku. **Peta baris & urutan pecah sudah dibuat** di `AUDIT_BATCH2.md` §3 — eksekusi butuh `cargo` | [~] |
+| 2.1 | Pecah `crates/loom-app/src/app.rs` (5.589 baris) bertahap per tanggung jawab, misalnya: `state.rs` (model & enum), `dialogs.rs`, `watcher.rs`, `vault_ops.rs`. Satu ekstraksi per PR, tanpa ubah perilaku. **Peta baris & urutan pecah** di `AUDIT_BATCH2.md` §3. **Langkah 1 selesai:** enum `AppTheme`/`CenterState`/`InspectorTab` + helper `non_empty_trimmed`/`vault_contains` dipindah ke `crates/loom-app/src/state.rs` (tanpa GTK) — perlu `cargo check` | [~] |
 | 2.2 | Pecah modul besar di `loom-core` bila perlu: `compiler.rs` (1.590 baris), `vault.rs` (1.069 baris), `pdf_export.rs` (966 baris). **Hasil audit: tidak mendesak** — modul kohesif & ter-cover test | [x] |
 | 2.3 | Tambah unit test untuk logika murni di `loom-app` (saat ini test hampir hanya di `loom-core`; GUI hanya teruji lewat smoke-launch CI) — terblokir tanpa `cargo` | [ ] |
 | 2.4 | Audit `unwrap()`/`expect()` di luar kode test — **selesai**: hanya 11 titik di kode produksi, 10 di antaranya aman; 1 titik berisiko (`app.rs:1235`) **sudah diperbaiki** menjadi `let-else` defensif. Detail di `AUDIT_BATCH2.md` §1, perlu `cargo check` | [~] |

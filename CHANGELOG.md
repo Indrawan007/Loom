@@ -28,6 +28,12 @@ dan proyek ini menggunakan [Semantic Versioning](https://semver.org/lang/id/).
   konflik simpan diganti `let-else` defensif agar tidak panic bila loop
   panel berubah. Perilaku normal tidak berubah. Perlu `cargo check`.
 
+### Refactor (tanpa ubah perilaku)
+- Ekstraksi langkah 1 pemecahan `app.rs`: enum `AppTheme`, `CenterState`,
+  `InspectorTab` dan helper `non_empty_trimmed`, `vault_contains` dipindah
+  ke `crates/loom-app/src/state.rs` (modul baru tanpa GTK). Perlu
+  `cargo check`.
+
 ### Dokumentasi audit (Batch 2)
 - Tambah `docs/AUDIT_BATCH2.md`: hasil audit `unwrap`/`expect` (hanya 11
   titik di kode produksi, 10 aman), audit dependensi (termasuk temuan

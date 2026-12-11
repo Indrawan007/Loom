@@ -27,31 +27,7 @@ use crate::inspector_lists::{
 };
 use crate::scrivenings::ScriveningsChapterView;
 use crate::shortcuts::install_window_shortcuts;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AppTheme {
-    System,
-    Light,
-    Dark,
-    Sepia,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CenterState {
-    Welcome,
-    EmptyVault,
-    Editor,
-    Scrivenings,
-    Corkboard,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum InspectorTab {
-    #[default]
-    Notes,
-    Links,
-    Goals,
-}
+use crate::state::{non_empty_trimmed, vault_contains, AppTheme, CenterState, InspectorTab};
 
 #[derive(Debug, Clone)]
 pub enum AppMsg {
@@ -475,15 +451,6 @@ fn buffer_text(buf: &gtk::TextBuffer) -> String {
     let start = buf.start_iter();
     let end = buf.end_iter();
     buf.text(&start, &end, false).to_string()
-}
-
-fn non_empty_trimmed(s: &str) -> Option<String> {
-    let t = s.trim();
-    if t.is_empty() {
-        None
-    } else {
-        Some(t.to_string())
-    }
 }
 
 pub struct App {
@@ -5584,8 +5551,4 @@ impl SimpleComponent for App {
             }
         }
     }
-}
-
-fn vault_contains(vault: Option<&Vault>, target: &Path) -> bool {
-    vault.and_then(|v| v.entry_by_path(target)).is_some()
 }

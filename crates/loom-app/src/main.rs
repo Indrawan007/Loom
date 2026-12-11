@@ -8,6 +8,7 @@ mod i18n;
 mod inspector_lists;
 mod scrivenings;
 mod shortcuts;
+mod state;
 
 use std::path::PathBuf;
 

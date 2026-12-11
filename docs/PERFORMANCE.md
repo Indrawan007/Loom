@@ -105,9 +105,61 @@ Yang penting **bukan** angka absolutnya, melainkan:
 Hasil pengukuran GUI sebaiknya dicatat di issue dengan format:
 mesin/CPU, ukuran vault, angka sebelum & sesudah perubahan.
 
+### Typewriter Scrolling tidak lagi memakai gulir beranimasi
+
+Sejak perbaikan peringatan `Gdk-WARNING` (lihat §4), `scroll_to_mark` dipanggil
+dengan `animated = false` (`TYPEWRITER_SCROLL_ANIMATED`) dan permintaan gulir
+untuk offset kursor yang sama dibuang. Centering baris aktif tetap bekerja
+(marginal 260 px di atas & bawah), hanya tidak ada animasi halusnya. Bila kelak
+animasi ingin dikembalikan, pastikan hanya ada **satu** pemicu per ketikan —
+kalau tidak, peringatan frame GDK akan muncul lagi.
+
 ---
 
-## 4. Temuan arsitektural yang relevan
+## 4. Peringatan `Gdk-WARNING` yang tidak berbahaya
+
+Saat aplikasi berjalan, GTK/GDK kadang mencetak:
+
+```text
+Gdk-WARNING: gdk_frame_timings_discarded() called on already presented frame.
+Gdk-WARNING: Duplicate call to gdk_frame_timings_presented() with different values:
+             presentation time is 16.665ms off from expected
+```
+
+**Artinya:** buku besar *frame timing* di dalam GDK tidak konsisten. Kedua pesan
+berasal dari pelacakan frame GTK (`GdkFrameClock`), bukan dari kode Loom. 16,665 ms
+≈ satu frame pada 60 Hz.
+
+**Dampak ke data: tidak ada.** Ini murni soal pelaporan timing render; dokumen
+tidak tersentuh. Aman diabaikan bila UI terlihat normal.
+
+**Kapan muncul:** bergantung pada compositor (Mutter/Wayland), driver GPU, dan
+backend render. Bisa muncul saat idle tanpa interaksi apa pun.
+
+**Bila ingin dihilangkan** (bukan diperbaiki — ini lingkungan grafis):
+
+```bash
+GSK_RENDERER=cairo ./target/debug/loom examples/sample-vault
+GDK_BACKEND=x11 ./target/debug/loom examples/sample-vault
+```
+
+**Satu pemicu yang berasal dari aplikasi, sudah dikurangi:** Typewriter Scrolling
+memusatkan baris aktif di tengah layar. Sebelumnya `scroll_to_mark(...)` dipanggil
+dengan animasi untuk **setiap** ketikan, dan dipanggil dua kali untuk satu ketikan
+(`connect_changed` + `connect_cursor_position_notify`). Animasi viewport yang
+saling tumpang tindih adalah operasi frame-heavy khas yang memicu peringatan di
+atas. Sejak perbaikan ini:
+
+- permintaan gulir untuk offset kursor yang sama dibuang (`LAST_TYPEWRITER_OFFSET`),
+- gulir tidak lagi beranimasi (`TYPEWRITER_SCROLL_ANIMATED = false`),
+- baris aktif tetap dipusatkan di tengah layar (marginal 260 px tidak berubah).
+
+Bila peringatan masih muncul, sumbernya di luar aplikasi (compositor/driver) —
+pakai `GDK_DEBUG=frames` untuk melihat detailnya.
+
+---
+
+## 5. Temuan arsitektural yang relevan
 
 - **`Vault::open` selalu memanggil `VaultIndex::rebuild_all`**
   (`vault.rs:99`; `reload()` juga di `vault.rs:185`). Artinya setiap
@@ -144,7 +196,7 @@ menambah kompleksitas tanpa manfaat. Urutannya tercatat sebagai item `2.7` di
 
 ---
 
-## 5. Baseline
+## 6. Baseline
 
 Belum ada baseline resmi yang dicatat, karena baseline hanya sah bila disertai
 spesifikasi mesin. Format yang dipakai saat mencatat:
@@ -162,7 +214,7 @@ Simpan hasil `--json` sebagai lampiran issue agar dapat direproduksi.
 
 ---
 
-## 6. Di CI
+## 7. Di CI
 
 CI menjalankan benchmark pada vault kecil (150 berkas) sebagai **smoke test**,
 bukan pembanding performa: tujuannya memastikan contoh tetap dapat dikompilasi

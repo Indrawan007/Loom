@@ -1,0 +1,57 @@
+# Rencana Perbaikan Loom — Improvement Plan
+
+> Daftar perbaikan ini disusun dari hasil review kode pada 11 Desember 2026.
+> Dikerjakan **bertahap**: Batch 1 (fondasi repo, tanpa ubah logika) → Batch 2
+> (kualitas kode) → Batch 3 (produk & rilis). Setiap batch diverifikasi terpisah
+> sebelum lanjut ke batch berikutnya.
+>
+> Status: `[x]` selesai · `[ ]` belum · `[~]` berjalan / butuh verifikasi lokal
+
+---
+
+## Batch 1 — Fondasi Repo (tanpa ubah logika aplikasi)
+
+| # | Perbaikan | Status |
+|---|-----------|--------|
+| 1.1 | Tambah file lisensi: `LICENSE-MIT` (untuk `loom-core`) dan `LICENSE-GPL-3.0` (untuk `loom-app`), plus salinan per-crate di `crates/loom-core/LICENSE` dan `crates/loom-app/LICENSE` | [x] |
+| 1.2 | Jujurkan status versi di README: ganti klaim "V1.0 — Fase 1–4 Selesai" menjadi "0.1.0 (Alpha)" sesuai `Cargo.toml`, dengan catatan fitur Fase 1–4 *terimplementasi* bukan *dirilis stabil* | [x] |
+| 1.3 | Tambah `CHANGELOG.md` (format Keep a Changelog) | [x] |
+| 1.4 | Tambah `CONTRIBUTING.md` (cara build, test, clippy, fmt, dan checklist PR) | [x] |
+| 1.5 | Tambah template issue & PR di `.github/` (`bug_report`, `feature_request`, `PULL_REQUEST_TEMPLATE`) | [x] |
+| 1.6 | Tambah bagian "Tangkapan Layar" di README + panduan pengambilan screenshot di `docs/screenshots/README.md` | [x] |
+| 1.7 | Tambah badge CI di README (mengacu ke workflow yang sudah ada) | [x] |
+| 1.8 | Tambah header lisensi/SPDX per berkas sumber (khususnya `loom-app` GPL-3.0) — *belum*, menunggu keputusan format header | [ ] |
+
+## Batch 2 — Kualitas Kode (butuh toolchain Rust untuk verifikasi)
+
+> Hasil audit Batch 2 ada di [`AUDIT_BATCH2.md`](AUDIT_BATCH2.md).
+> Sandbox pengerjaan tidak memiliki `cargo`, jadi item yang butuh kompilasi
+> ditandai `[~]` (selesai sebagian / perlu verifikasi `cargo check`).
+
+| # | Perbaikan | Status |
+|---|-----------|--------|
+| 2.1 | Pecah `crates/loom-app/src/app.rs` (5.589 baris) bertahap per tanggung jawab, misalnya: `state.rs` (model & enum), `dialogs.rs`, `watcher.rs`, `vault_ops.rs`. Satu ekstraksi per PR, tanpa ubah perilaku. **Peta baris & urutan pecah sudah dibuat** di `AUDIT_BATCH2.md` §3 — eksekusi butuh `cargo` | [~] |
+| 2.2 | Pecah modul besar di `loom-core` bila perlu: `compiler.rs` (1.590 baris), `vault.rs` (1.069 baris), `pdf_export.rs` (966 baris). **Hasil audit: tidak mendesak** — modul kohesif & ter-cover test | [x] |
+| 2.3 | Tambah unit test untuk logika murni di `loom-app` (saat ini test hampir hanya di `loom-core`; GUI hanya teruji lewat smoke-launch CI) — terblokir tanpa `cargo` | [ ] |
+| 2.4 | Audit `unwrap()`/`expect()` di luar kode test — **selesai**: hanya 11 titik di kode produksi, 10 di antaranya aman; 1 titik berisiko (`app.rs:1235`) **sudah diperbaiki** menjadi `let-else` defensif. Detail di `AUDIT_BATCH2.md` §1, perlu `cargo check` | [~] |
+| 2.5 | Audit dependensi — **selesai**: alasan pin `docx-rs` didokumentasikan di `Cargo.toml`; temuan baru `Cargo.lock` belum di-commit (perlu `cargo generate-lockfile`). Detail di `AUDIT_BATCH2.md` §2 | [~] |
+| 2.6 | Jalankan `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, dan `cargo test --workspace` lokal; pastikan hijau sebelum Batch 3 — terblokir tanpa `cargo`. Skrip bantu: `bash scripts/verify-batch2.sh` (jalankan di mesin dengan Rust + GTK4) | [ ] |
+
+## Batch 3 — Produk & Rilis
+
+| # | Perbaikan | Status |
+|---|-----------|--------|
+| 3.1 | Ambil screenshot/GIF nyata dari aplikasi (lihat `docs/screenshots/README.md`) dan pasang di README | [ ] |
+| 3.2 | Dogfooding: tulis naskah nyata memakai Loom, catat gesekan UX, dan ubah jadi issue terprioritasi | [ ] |
+| 3.3 | Validasi output Compiler: buka hasil `.epub`/`.pdf`/`.docx` di pembaca nyata (mis. Calibre, Evince, LibreOffice) dan catat hasilnya di `CHANGELOG.md` | [ ] |
+| 3.4 | Uji performa vault besar (mis. 500–1.000 berkas `.md`): waktu indexing, watcher, dan scroll editor | [ ] |
+| 3.5 | Putuskan strategi platform: tetap Linux-only (GTK4) atau mulai rencanakan Windows/macOS — dokumentasikan di PRD | [ ] |
+| 3.6 | Siapkan rilis alpha pertama: tag `v0.1.0-alpha.1`, artefak Flatpak, dan catatan rilis GitHub | [ ] |
+
+---
+
+## Catatan pengerjaan bertahap
+
+- **Batch 1 tidak menyentuh `.rs` sama sekali**, jadi tidak ada risiko regresi perilaku. Verifikasi: `git diff --stat` hanya menunjukkan file dokumentasi/lisensi/template.
+- **Batch 2 wajib dikerjakan di mesin dengan Rust + GTK4 dev headers** (sandbox ini tidak memiliki `cargo`), satu ekstraksi per perubahan kecil agar mudah direview dan di-revert.
+- **Jangan naikkan versi ke 1.0.0** sebelum Batch 3 selesai. Selama masa alpha, versi tetap `0.1.x`.

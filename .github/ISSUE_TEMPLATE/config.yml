@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Dokumentasi & PRD
+    url: https://github.com/Indrawan007/Loom/blob/main/docs/PRD.md
+    about: Baca Product Requirements Document sebelum mengajukan issue
+  - name: Rencana Perbaikan
+    url: https://github.com/Indrawan007/Loom/blob/main/docs/IMPROVEMENT_PLAN.md
+    about: Lihat daftar perbaikan yang sedang dikerjakan bertahap

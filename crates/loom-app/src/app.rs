@@ -1232,7 +1232,9 @@ impl App {
         actions.set_max_children_per_line(3);
         actions.set_column_spacing(8);
         actions.set_row_spacing(8);
-        let local_view = local_view.expect("local conflict view");
+        // `local_view` selalu terisi: loop di atas selalu berjalan untuk
+        // panel pertama. Gunakan let-else agar tidak panic bila loop berubah.
+        let Some(local_view) = local_view else { return };
         let copy = gtk::Button::with_label("Copy local panel text");
         let copy_view = local_view.clone();
         let label = info.clone();

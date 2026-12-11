@@ -26,6 +26,15 @@ dan proyek ini menggunakan [Semantic Versioning](https://semver.org/lang/id/).
   lolos (7 berkas, 0 error), dan vault rusak buatan sengaja tertangkap.
 - Langkah CI baru "Validate sample vault (dogfooding)" agar vault contoh tidak
   diam-diam rusak saat fitur berubah.
+- `crates/loom-core/examples/bench_vault_large.rs`: generator vault sintetis
+  (jumlah adegan/lore/bab dapat diatur, ULID asli, relasi `[[WikiLink]]` nyata)
+  sekaligus benchmark headless untuk parse, buka vault dingin/hangat, rebuild
+  indeks SQLite, quick search, hover preview, dan backlinks. Bisa mengukur vault
+  yang sudah ada (`--vault`) dan menulis JSON (`--json`). Dijalankan sebagai
+  smoke test di CI.
+- `docs/PERFORMANCE.md`: cara mengukur performa, cara membaca hasil, metrik yang
+  belum bisa diukur headless (RAM, input lag, cold start GUI), dan tiga temuan
+  arsitektural (mis. `Vault::open` selalu me-rebuild seluruh indeks).
 - `docs/PLATFORM_STRATEGY.md`: keputusan resmi **Linux-only hingga 1.0** beserta
   fakta portabilitas (`loom-core` 100% bebas GTK, `loom-app` terikat GTK4),
   konsekuensi teknis (mis. `typst` tidak dibundel di Flatpak sehingga jalur

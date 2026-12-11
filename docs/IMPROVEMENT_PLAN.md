@@ -49,7 +49,7 @@
 | 3.1 | Ambil screenshot/GIF nyata dari aplikasi (lihat `docs/screenshots/README.md`) dan pasang di README | [ ] |
 | 3.2 | Dogfooding: tulis naskah nyata memakai Loom, catat gesekan UX, dan ubah jadi issue terprioritasi | [ ] |
 | 3.3 | Validasi output Compiler: buka hasil `.epub`/`.pdf`/`.docx` di pembaca nyata (mis. Calibre, Evince, LibreOffice) dan catat hasilnya di `CHANGELOG.md` | [ ] |
-| 3.4 | Uji performa vault besar (mis. 500–1.000 berkas `.md`): waktu indexing, watcher, dan scroll editor | [ ] |
+| 3.4 | Uji performa vault besar (mis. 500–1.000 berkas `.md`): waktu indexing, watcher, dan scroll editor **Alat selesai:** `crates/loom-core/examples/bench_vault_large.rs` (generator vault sintetis + benchmark headless, JSON output, smoke di CI) dan `docs/PERFORMANCE.md` (cara ukur + cara baca hasil). **Sisa:** jalankan di mesin nyata & catat baseline, plus ukur GUI (cold start, RAM, input lag) yang butuh layar | [~] |
 | 3.5 | Putuskan strategi platform: tetap Linux-only (GTK4) atau mulai rencanakan Windows/macOS — dokumentasikan di PRD **Selesai:** `docs/PLATFORM_STRATEGY.md` (keputusan Linux-only hingga 1.0, kondisi nyata `loom-core` vs `loom-app`, syarat & jalur porting) + rujukan dari PRD §7 | [x] |
 | 3.6 | Siapkan rilis alpha pertama: tag `v0.1.0-alpha.1`, artefak Flatpak, dan catatan rilis GitHub | [ ] |
 | 3.7 | Dogfooding otomatis: `scripts/check-sample-vault.py` memvalidasi `examples/sample-vault` (frontmatter, ULID unik, semua `[[WikiLink]]` resolvable, `manuscript_order` konsisten) dan dijalankan di CI | [x] |

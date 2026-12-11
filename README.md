@@ -155,6 +155,7 @@ Pastikan paket *development headers* untuk **GTK4**, **Libadwaita**, dan **GtkSo
 - [**Product Requirements Document (PRD)**](docs/PRD.md)
 - [**Rencana Perbaikan (Improvement Plan)**](docs/IMPROVEMENT_PLAN.md)
 - [**Strategi Platform**](docs/PLATFORM_STRATEGY.md) — mengapa Loom Linux-only hingga 1.0
+- [**Performa (cara mengukur)**](docs/PERFORMANCE.md)
 - [**Changelog**](CHANGELOG.md)
 - [**Panduan Berkontribusi**](CONTRIBUTING.md)
 

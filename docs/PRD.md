@@ -160,6 +160,8 @@ Novel-Saya/
 
 - **Performa:**
   - Waktu buka aplikasi (*cold start*) di bawah **0,5 detik** pada SSD standar.
+    *Cara verifikasi:* `cargo run --release -p loom-core --example bench_vault_large`
+    untuk jalur baca vault, lalu prosedur GUI di [`PERFORMANCE.md`](PERFORMANCE.md).
   - Penggunaan memori (RAM) saat *idle* di bawah **80 MB**.
   - Tetap responsif tanpa jeda ketikan (*input lag* < 16ms) untuk proyek novel berukuran **150.000+ kata** (ratusan berkas adegan dan catatan *lore*).
 - **Keamanan & Integritas Data:**

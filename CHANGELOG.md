@@ -48,6 +48,16 @@ dan proyek ini menggunakan [Semantic Versioning](https://semver.org/lang/id/).
 - Perbaikan ikutan: `buffer_text` dijadikan `pub(crate)` dan import yang
   tidak terpakai (`CompileFormat`, `CompileOptions`) dibersihkan dari
   `app.rs`.
+- Ekstraksi langkah 5: sembilan fungsi presentasi murni (`chapter_display`,
+  `save_state_label`, `total_words`, `goal_words`, `goal_fraction`,
+  `short_path`, `author_line`, `stats_line`, `project_subtitle`) dipindah ke
+  `crates/loom-app/src/text_summary.rs`; method `App` hanya meneruskan.
+  `app.rs` kini 4.790 baris (-14,3% dari 5.589).
+
+### Test
+- Modul `text_summary.rs` menambah 4 unit test pertama di crate `loom-app`
+  (label status simpan, fallback nama bab, nilai default tanpa vault).
+  Butuh `cargo test --workspace` untuk dijalankan.
 
 ### Dokumentasi audit (Batch 2)
 - Tambah `docs/AUDIT_BATCH2.md`: hasil audit `unwrap`/`expect` (hanya 11

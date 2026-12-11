@@ -31,6 +31,7 @@ use crate::popovers::{build_lore_popover, build_snapshot_popover, build_targets_
 use crate::scrivenings::ScriveningsChapterView;
 use crate::shortcuts::install_window_shortcuts;
 use crate::state::{non_empty_trimmed, vault_contains, AppTheme, CenterState, InspectorTab};
+use crate::text_summary;
 
 pub use crate::messages::AppMsg;
 
@@ -204,8 +205,7 @@ impl App {
     }
 
     fn chapter_display(&self, group: &str) -> String {
-        self.vault.as_ref().and_then(|v| v.config.binder.chapter_titles.get(group))
-            .cloned().unwrap_or_else(|| humanize_group_name(group))
+        text_summary::chapter_display(self.vault.as_ref(), self.locale, group)
     }
 
     fn topbar_breadcrumb(&self) -> String {
@@ -243,13 +243,10 @@ impl App {
     }
 
     fn save_state_label(&self) -> String {
-        if self.active_file.is_none() && self.scrivenings_chapter.is_none() && self.split_file.is_none() {
-            String::new()
-        } else if self.has_any_dirty() {
-            self.locale.tr("Ada perubahan yang belum disimpan", "Unsaved changes").to_string()
-        } else {
-            self.locale.tr("Tersimpan", "Saved").to_string()
-        }
+        let has_document = self.active_file.is_some()
+            || self.scrivenings_chapter.is_some()
+            || self.split_file.is_some();
+        text_summary::save_state_label(self.locale, has_document, self.has_any_dirty())
     }
 
     fn daily_progress(&self) -> DailyGoalSnapshot {
@@ -264,95 +261,31 @@ impl App {
     }
 
     fn manuscript_total_words(&self) -> usize {
-        self.vault
-            .as_ref()
-            .map(Vault::manuscript_word_count)
-            .unwrap_or(0)
+        text_summary::total_words(self.vault.as_ref())
     }
 
     fn vault_short_path(&self) -> String {
-        let Some(vault) = &self.vault else {
-            return String::new();
-        };
-        let raw = vault.root.display().to_string();
-        if let Ok(home) = std::env::var("HOME") {
-            if !home.is_empty() {
-                if let Some(rest) = raw.strip_prefix(&home) {
-                    return format!("~{rest}");
-                }
-            }
-        }
-        raw
+        text_summary::short_path(self.vault.as_ref())
     }
 
     fn vault_author_line(&self) -> String {
-        let Some(vault) = &self.vault else {
-            return String::new();
-        };
-        let author = vault.config.book.author.trim();
-        let sub = vault.config.book.subtitle.trim();
-        match (!author.is_empty(), !sub.is_empty()) {
-            (true, true) => format!("{sub}  ·  {author}"),
-            (true, false) => format!("{} {author}", self.locale.tr("Oleh", "By")),
-            (false, true) => sub.to_string(),
-            (false, false) => self
-                .locale
-                .tr("Vault Markdown Lokal", "Local Markdown Vault")
-                .to_string(),
-        }
+        text_summary::author_line(self.vault.as_ref(), self.locale)
     }
 
     fn vault_stats_line(&self) -> String {
-        let Some(vault) = &self.vault else {
-            return String::new();
-        };
-        let chapters = vault.manuscript_chapters().len();
-        let scenes = vault.manuscript_scenes(None).len();
-        let lore = vault
-            .entries
-            .iter()
-            .filter(|e| e.section == VaultSection::Worldbuilding)
-            .count();
-        let words = format_count(vault.manuscript_word_count(), self.locale);
-        match self.locale {
-            UiLocale::Id => {
-                format!("{chapters} Bab  ·  {scenes} Adegan  ·  {lore} Lore  ·  {words} Kata")
-            }
-            UiLocale::En => {
-                format!("{chapters} Ch  ·  {scenes} Scenes  ·  {lore} Lore  ·  {words} Words")
-            }
-        }
+        text_summary::stats_line(self.vault.as_ref(), self.locale)
     }
 
     fn binder_project_subtitle(&self) -> String {
-        let Some(vault) = &self.vault else {
-            return String::new();
-        };
-        let chapters = vault.manuscript_chapters().len();
-        let scenes = vault.manuscript_scenes(None).len();
-        let words = format_count(vault.manuscript_word_count(), self.locale);
-        let author = vault.config.book.author.trim();
-        let counts = match self.locale {
-            UiLocale::Id => format!("{chapters} bab · {scenes} adegan · {words} kata"),
-            UiLocale::En => format!("{chapters} ch · {scenes} scenes · {words} w"),
-        };
-        if author.is_empty() {
-            counts
-        } else {
-            format!("{author}  ·  {counts}")
-        }
+        text_summary::project_subtitle(self.vault.as_ref(), self.locale)
     }
 
     fn manuscript_goal_words(&self) -> usize {
-        self.vault
-            .as_ref()
-            .map(|v| v.config.targets.manuscript_words.max(1))
-            .unwrap_or(80_000)
+        text_summary::goal_words(self.vault.as_ref())
     }
 
     fn manuscript_goal_fraction(&self) -> f64 {
-        let ratio = self.manuscript_total_words() as f64 / self.manuscript_goal_words() as f64;
-        ratio.clamp(0.0, 1.0)
+        text_summary::goal_fraction(self.vault.as_ref())
     }
 
     fn notify_toast(&self, message: &str) {

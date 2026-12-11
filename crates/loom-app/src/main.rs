@@ -13,6 +13,7 @@ mod quick_switcher;
 mod scrivenings;
 mod shortcuts;
 mod state;
+mod text_summary;
 
 use std::path::PathBuf;
 

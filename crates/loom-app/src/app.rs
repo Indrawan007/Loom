@@ -205,7 +205,7 @@ impl App {
     }
 
     fn chapter_display(&self, group: &str) -> String {
-        text_summary::chapter_display(self.vault.as_ref(), self.locale, group)
+        text_summary::chapter_display(self.vault.as_ref(), group)
     }
 
     fn topbar_breadcrumb(&self) -> String {

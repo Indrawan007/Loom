@@ -12,7 +12,7 @@ use crate::i18n::{format_count, humanize_group_name, UiLocale};
 
 /// Nama tampilan sebuah bab: judul kustom dari `project.toml`, atau nama folder
 /// yang dirapikan.
-pub(crate) fn chapter_display(vault: Option<&Vault>, locale: UiLocale, group: &str) -> String {
+pub(crate) fn chapter_display(vault: Option<&Vault>, group: &str) -> String {
     vault
         .and_then(|v| v.config.binder.chapter_titles.get(group))
         .cloned()
@@ -134,7 +134,7 @@ mod tests {
     #[test]
     fn chapter_display_falls_back_to_humanized_group() {
         assert_eq!(
-            chapter_display(None, UiLocale::En, "Bab-01"),
+            chapter_display(None, "Bab-01"),
             humanize_group_name("Bab-01")
         );
     }

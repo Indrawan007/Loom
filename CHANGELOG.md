@@ -47,6 +47,10 @@ dan proyek ini menggunakan [Semantic Versioning](https://semver.org/lang/id/).
   pasca-1.0. Dirujuk dari PRD §7 dan README.
 
 ### Diubah
+- `crates/loom-core/Cargo.toml`: feature flag `typst-pdf` yang kosong dan tidak
+  pernah dirujuk kode dihapus, diganti komentar yang menjelaskan bahwa dukungan
+  Typst adalah probe runtime (`typst` di `PATH`) dengan fallback PDF murni Rust.
+  PRD §3.2 diluruskan agar tidak lagi menyebut "feature flag".
 - README: status pengembangan diluruskan menjadi **0.1.0 (Alpha)** sesuai
   `Cargo.toml`. Fitur Fase 1-4 pada peta jalan dinyatakan *terimplementasi*,
   bukan telah dirilis sebagai versi stabil 1.0.

@@ -49,7 +49,7 @@ Untuk menjaga kualitas kode, kemudahan *unit testing* tanpa layar GUI, dan kecep
 | **Konfigurasi & Metadata** | `serde`, `toml`, `serde_yml` | Membaca konfigurasi `.loom/project.toml` dan memproses YAML Frontmatter di bagian atas berkas `.md` (menggunakan alternatif aktif pengganti `serde_yaml` yang telah diarsipkan). |
 | **Identitas Berkas** | `ulid` | Menghasilkan ID unik pendek di Frontmatter/indeks agar urutan adegan dan tautan tetap utuh meskipun nama berkas diubah di luar aplikasi. |
 | **Pemantau Berkas** | `notify` | Mendeteksi perubahan, pembuatan, atau pemindahan berkas `.md` jika diedit melalui aplikasi eksternal atau `git`. |
-| **Ekspor PDF** | `typst` *(opsional via Cargo feature flag)* | Menghasilkan PDF berstandar industri percetakan secara *native* tanpa memerlukan instalasi LaTeX/Pandoc. Diisolasi dalam *feature flag* saat pengembangan agar *build* harian tetap cepat. |
+| **Ekspor PDF** | `typst` *(probe runtime, opsional)* | Menghasilkan PDF berstandar industri percetakan secara *native* tanpa LaTeX/Pandoc. **Bukan** *feature flag* Cargo: aplikasi memeriksa keberadaan biner `typst` di `PATH` saat runtime, dan bila tidak ada otomatis memakai penulis PDF 1.7 murni Rust (`pdf_export.rs`). Karena itu PDF selalu bisa diekspor, hanya kualitas tipografinya yang berbeda. Catatan: biner `typst` **tidak** dibundel di Flatpak, jadi pengguna Flatpak selalu mendapat jalur fallback. |
 | **Ekspor eBook & Dokumen** | `epub-builder`, `docx-rs` | Mengekspor naskah langsung menjadi format `.epub` dan `.docx` untuk kebutuhan pengiriman ke penerbit/editor. |
 
 ---

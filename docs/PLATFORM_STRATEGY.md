@@ -56,11 +56,13 @@ memindahkan seluruh aplikasi. Nilai jangka panjang proyek ini ada pada
    (murni Rust, PDF 1.7). Ini bukan bug, tetapi harus dikatakan jujur di
    dokumentasi rilis: *kualitas tipografi cetak terbaik membutuhkan `typst` di
    `PATH`, dan jalur itu tersedia untuk build non-Flatpak.*
-2. **Feature flag `typst-pdf` di `crates/loom-core/Cargo.toml` saat ini kosong**
-   (`typst-pdf = []`) dan tidak dipakai oleh kode mana pun — pemanggilan
-   `typst` terjadi lewat probe runtime, bukan lewat *feature flag*. Ini kandidat
-   pembersihan/penggantian: dokumentasikan sebagai probe runtime, atau ubah
-   menjadi feature flag yang benar-benar menggerbang dependensi.
+2. **Feature flag `typst-pdf` sudah dihapus.** Flag itu kosong (`typst-pdf = []`)
+   dan tidak dirujuk kode mana pun; pemanggilan `typst` memang probe runtime
+   (`Command::new("typst")`). Flag kosong hanya menimbulkan kesan bahwa PDF
+   "butuh fitur khusus", jadi diganti komentar penjelas di
+   `crates/loom-core/Cargo.toml` dan tabel PRD §3.2 sudah diluruskan. Bila kelak
+   `typst` dipakai sebagai *library*, barulah feature flag yang menggerbang
+   dependensi itu diperlukan.
 3. **Tidak ada komponen UI yang boleh bergantung pada `loom-core` untuk hal
    yang berbau Linux.** Sebaliknya, setiap logika bisnis baru yang bisa diuji
    tanpa layar **wajib** ditaruh di `loom-core` atau modul GTK-free di

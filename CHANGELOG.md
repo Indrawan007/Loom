@@ -78,6 +78,19 @@ dan proyek ini menggunakan [Semantic Versioning](https://semver.org/lang/id/).
   tidak akan pernah berhasil karena `Cargo.lock` belum di-commit. Flag `--locked`
   dilepas sementara dengan komentar penjelas; kembalikan setelah lockfile
   di-commit (rencana 3.8 di `docs/IMPROVEMENT_PLAN.md`).
+- Typewriter Scrolling (`crates/loom-app/src/editor.rs`) tidak lagi memicu gulir
+  berlebihan: permintaan gulir untuk offset kursor yang sama kini dibuang
+  (`LAST_TYPEWRITER_OFFSET`, per view) dan `scroll_to_mark` dipanggil tanpa
+  animasi. `connect_changed` dan `connect_cursor_position_notify` sama-sama
+  memanggil fungsi ini untuk satu ketikan, sehingga sebelumnya dua animasi
+  viewport bertumpuk per ketikan. Centering baris aktif tidak berubah
+  (`TYPEWRITER_VERTICAL_MARGIN` tetap 260 px). Ini mengurangi salah satu pemicu
+  peringatan GDK `gdk_frame_timings_discarded()` /
+  `Duplicate call to gdk_frame_timings_presented()`.
+- `docs/PERFORMANCE.md` §4 baru: penjelasan peringatan `Gdk-WARNING` tersebut —
+  artinya, dampaknya (tidak ada, hanya pelaporan timing), cara memastikan
+  sumbernya di compositor/backend render (`GSK_RENDERER=cairo`,
+  `GDK_BACKEND=x11`), dan pemicu dari sisi aplikasi yang sudah dikurangi.
 
 ### Refactor (tanpa ubah perilaku)
 `app.rs` dipecah bertahap dari 5.589 menjadi 4.790 baris (-14,3%), satu

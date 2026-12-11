@@ -1,4 +1,5 @@
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -19,6 +20,16 @@ use crate::i18n::humanize_group_name;
 const NORMAL_TOP_MARGIN: i32 = 24;
 const NORMAL_BOTTOM_MARGIN: i32 = 64;
 const TYPEWRITER_VERTICAL_MARGIN: i32 = 260;
+
+/// Scroll beranimasi menggerakkan viewport beberapa frame. Dengan Typewriter
+/// Scrolling aktif, `connect_changed` **dan** `connect_cursor_position_notify`
+/// memicu `schedule_typewriter_scroll` untuk setiap ketikan, dan animasi yang
+/// saling tumpang tindih itu adalah salah satu sumber peringatan
+/// `gdk_frame_timings_discarded()` / `Duplicate call to
+/// gdk_frame_timings_presented()` dari GDK (buku besar frame compositor jadi
+/// tidak konsisten, tanpa efek apa pun pada dokumen). Penempatan baris di tengah
+/// layar tidak bergantung pada animasi, jadi kita tidak memakainya.
+const TYPEWRITER_SCROLL_ANIMATED: bool = false;
 
 #[derive(Debug, Clone)]
 pub enum WikiLinkNavAction {
@@ -299,6 +310,7 @@ pub struct MarkdownEditor {
 
 impl Drop for MarkdownEditor {
     fn drop(&mut self) {
+        forget_typewriter_offset(&self.view);
         self.autocomplete_popover.popdown();
         self.autocomplete_popover.unparent();
     }
@@ -904,6 +916,9 @@ impl MarkdownEditor {
             } else {
                 self.view.set_top_margin(NORMAL_TOP_MARGIN);
                 self.view.set_bottom_margin(NORMAL_BOTTOM_MARGIN);
+                // Agar menyalakan Typewriter lagi langsung memusatkan baris aktif,
+                // bukan dianggap "sudah pernah dipusatkan".
+                forget_typewriter_offset(&self.view);
             }
         }
     }
@@ -1232,19 +1247,101 @@ fn apply_focus_mode_tags(buf: &gtk::TextBuffer, dim_tag: &gtk::TextTag) {
     }
 }
 
+/// Baris terakhir yang sudah dipusatkan tiap view, dipakai untuk membuang
+/// permintaan gulir yang berlebihan.
+thread_local! {
+    static LAST_TYPEWRITER_OFFSET: RefCell<HashMap<usize, i32>> = RefCell::new(HashMap::new());
+}
+
 fn schedule_typewriter_scroll(view: &sourceview5::View, buf: &gtk::TextBuffer) {
+    // `connect_changed` dan `connect_cursor_position_notify` sama-sama memanggil
+    // fungsi ini untuk satu ketikan. Memusatkan ulang baris yang sama hanya
+    // memicu animasi/gulir berulang tanpa hasil visual baru, jadi dibuang di sini
+    // (sebelum idle callback dibuat).
+    let offset = buffer_cursor_offset(buf);
+    let view_id = view.as_ptr() as usize;
+    if LAST_TYPEWRITER_OFFSET.with(|m| m.borrow().get(&view_id).copied()) == Some(offset) {
+        return;
+    }
+    LAST_TYPEWRITER_OFFSET.with(|m| {
+        m.borrow_mut().insert(view_id, offset);
+    });
+
     let view_weak = view.downgrade();
     let mark = buf.get_insert();
     glib::idle_add_local_once(move || {
         if let Some(v) = view_weak.upgrade() {
-            v.scroll_to_mark(&mark, 0.0, true, 0.0, 0.5);
+            v.scroll_to_mark(&mark, 0.0, TYPEWRITER_SCROLL_ANIMATED, 0.0, 0.0);
         }
+    });
+}
+
+/// Offset karakter (bukan byte) dari titik sisip.
+fn buffer_cursor_offset(buf: &gtk::TextBuffer) -> i32 {
+    buf.iter_at_mark(&buf.get_insert()).offset()
+}
+
+/// Lupakan offset terakhir untuk view ini (dipanggil saat Typewriter dimatikan
+/// atau editor dibuang), supaya permintaan gulir berikutnya tidak terbuang.
+fn forget_typewriter_offset(view: &sourceview5::View) {
+    let view_id = view.as_ptr() as usize;
+    LAST_TYPEWRITER_OFFSET.with(|m| {
+        m.borrow_mut().remove(&view_id);
     });
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Logika dedupe yang dipakai `schedule_typewriter_scroll`, diuji tanpa GTK
+    /// supaya perilakunya terkunci walau jendela tidak tersedia.
+    fn should_scroll(view_id: usize, offset: i32) -> bool {
+        let last = LAST_TYPEWRITER_OFFSET.with(|m| m.borrow().get(&view_id).copied());
+        if last == Some(offset) {
+            return false;
+        }
+        LAST_TYPEWRITER_OFFSET.with(|m| {
+            m.borrow_mut().insert(view_id, offset);
+        });
+        true
+    }
+
+    #[test]
+    fn typewriter_dedupe_skips_repeated_cursor_offset() {
+        let view_id = 4242;
+        forget_typewriter_offset_for_test(view_id);
+
+        assert!(should_scroll(view_id, 100), "permintaan pertama harus jalan");
+        assert!(
+            !should_scroll(view_id, 100),
+            "offset sama tidak boleh memicu gulir kedua (penyebab warning frame)"
+        );
+        assert!(should_scroll(view_id, 101), "baris baru harus tetap dipusatkan");
+        assert!(should_scroll(view_id, 100), "kembali ke baris lama harus jalan");
+
+        forget_typewriter_offset_for_test(view_id);
+        assert!(should_scroll(view_id, 100), "setelah lupa, harus jalan lagi");
+        forget_typewriter_offset_for_test(view_id);
+    }
+
+    #[test]
+    fn typewriter_dedupe_is_per_view() {
+        forget_typewriter_offset_for_test(5001);
+        forget_typewriter_offset_for_test(5002);
+
+        assert!(should_scroll(5001, 10));
+        assert!(should_scroll(5002, 10), "view lain punya state sendiri");
+
+        forget_typewriter_offset_for_test(5001);
+        forget_typewriter_offset_for_test(5002);
+    }
+
+    fn forget_typewriter_offset_for_test(view_id: usize) {
+        LAST_TYPEWRITER_OFFSET.with(|m| {
+            m.borrow_mut().remove(&view_id);
+        });
+    }
 
     #[test]
     fn sample_vault_live_preview_layout_and_hit_testing_never_aborts() {

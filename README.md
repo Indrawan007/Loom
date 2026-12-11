@@ -4,6 +4,8 @@
 
 **Loom** adalah studio penulisan novel & *worldbuilding* berbasis Markdown (*local-first*) yang dirancang secara *native* untuk desktop Linux menggunakan **Rust**, **GTK4**, **Libadwaita**, **Relm4**, dan **GtkSourceView 5**.
 
+> **Platform:** Linux saja untuk saat ini (lihat [Strategi Platform](docs/PLATFORM_STRATEGY.md)). Vault-mu tetap Markdown biasa, jadi bisa dibaca di sistem apa pun; aplikasi Loom belum tersedia untuk Windows/macOS.
+
 Loom memadukan manajemen struktur naskah ala *Scrivener* (**The Binder**, Bab & Adegan, *Scrivenings*, **Corkboard**, *Snapshots*, **The Compiler** ke EPUB/PDF/DOCX/MD) dengan manajemen dunia cerita berjejaring ala *Obsidian* (`[[WikiLinks]]`, *Hover Preview*, *Backlinks*, `#tags`, *Split View*, dan *Hybrid Live-Preview*).
 
 ---
@@ -66,13 +68,13 @@ Loom memadukan manajemen struktur naskah ala *Scrivener* (**The Binder**, Bab & 
 ```text
 Loom/
 ├── Cargo.toml                  # Definisi Cargo Workspace
-├── docs/
-│   └── PRD.md                  # Product Requirements Document (v1.1)
+├── docs/                       # PRD, strategi platform, rencana perbaikan, audit, panduan screenshot
 ├── crates/
 │   ├── loom-core/              # Engine murni Rust (Vault, SQLite Index, Watcher, WikiLinks, Live-Preview, Compiler EPUB/PDF/DOCX/MD/Typst)
 │   └── loom-app/               # Aplikasi desktop GTK4 + Libadwaita + Relm4 + GtkSourceView 5 (Binder, Editor, Scrivenings, Corkboard, Compiler UI)
 ├── examples/
 │   └── sample-vault/           # Contoh proyek novel siap buka ("Lautan Kabut Utara")
+├── scripts/                    # verify-batch2.sh (fmt/clippy/test) & check-sample-vault.py (validator vault)
 └── packaging/                  # Manifest Flatpak, berkas .desktop, AppStream MetaInfo, & ikon SVG
 ```
 
@@ -152,6 +154,7 @@ Pastikan paket *development headers* untuk **GTK4**, **Libadwaita**, dan **GtkSo
 
 - [**Product Requirements Document (PRD)**](docs/PRD.md)
 - [**Rencana Perbaikan (Improvement Plan)**](docs/IMPROVEMENT_PLAN.md)
+- [**Strategi Platform**](docs/PLATFORM_STRATEGY.md) — mengapa Loom Linux-only hingga 1.0
 - [**Changelog**](CHANGELOG.md)
 - [**Panduan Berkontribusi**](CONTRIBUTING.md)
 

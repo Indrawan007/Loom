@@ -3,9 +3,9 @@
 | Atribut | Detail |
 | :--- | :--- |
 | **Nama Proyek** | **Loom** *(Kode Nama)* |
-| **Versi Dokumen** | 1.1 |
-| **Tanggal Pembaruan** | 30 November 2026 |
-| **Platform Target** | Linux (Native Desktop — Wayland / X11) |
+| **Versi Dokumen** | 1.2 |
+| **Tanggal Pembaruan** | 11 Desember 2026 |
+| **Platform Target** | Linux (Native Desktop — Wayland / X11). **Linux-only hingga 1.0** — lihat [`PLATFORM_STRATEGY.md`](PLATFORM_STRATEGY.md) |
 | **Bahasa Pemrograman** | Rust |
 | **Arsitektur Paket** | Cargo Workspace (`loom-core` & `loom-app`) |
 | **Lisensi Target** | Open Source (`GPL-3.0-or-later` untuk aplikasi GUI, `MIT` untuk `loom-core`) |
@@ -169,6 +169,8 @@ Novel-Saya/
   - **Target Utama:** **Flatpak** (Flathub) dengan izin *filesystem portal* yang rapi agar kompatibel lintas distribusi.
   - **Target Sekunder:** Paket **AUR** (Arch Linux), `.deb` (Debian/Ubuntu), `.rpm` (Fedora), dan `AppImage`.
 
+- **Strategi Platform:** Loom **Linux-only hingga 1.0**. Keputusan, alasan, konsekuensi teknis, syarat, dan jalur porting pasca-1.0 didokumentasikan di [`PLATFORM_STRATEGY.md`](PLATFORM_STRATEGY.md). Ringkasnya: `loom-core` 100% bebas GTK dan portabel; `loom-app` terikat GTK4. Porting = menulis ulang lapisan UI, jadi tidak dimulai sebelum 1.0 stabil di Flathub.
+
 ---
 
 ## 8. Peta Jalan Pengembangan (Development Roadmap)
@@ -209,5 +211,5 @@ Pengembangan dibagi menjadi **4 Fase terukur** agar rilis awal cepat tercapai da
 Agar fokus rilis versi `1.0` tetap tajam dan selesai tepat waktu, fitur berikut **sengaja ditunda** ke versi pasca-1.0:
 - Sinkronisasi awan berpemilik (*proprietary cloud sync*) dan kolaborasi *real-time* multipengguna (pengguna dapat memakai Git, Syncthing, atau Nextcloud karena berbasis *plain-text*).
 - Tampilan *Graph View* visual dua dimensi bergaya jaring laba-laba (fokus V1.0 adalah *Backlinks* dan *Hover Preview* yang jauh lebih fungsional saat menulis novel).
-- Versi Windows, macOS, atau Mobile (fokus 100% menjadi aplikasi *first-class citizen* terbaik di Linux).
+- Versi Windows, macOS, atau Mobile (fokus 100% menjadi aplikasi *first-class citizen* terbaik di Linux). Keputusan ini bersifat resmi dan dijabarkan di [`PLATFORM_STRATEGY.md`](PLATFORM_STRATEGY.md), termasuk syarat & jalur bila kelak ditinjau ulang pasca-1.0.
 - Integrasi *Generative AI* bawaan di dalam editor (menjaga aplikasi tetap ringan, privat, dan murni berfokus pada kerajinan menulis manusia).

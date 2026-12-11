@@ -26,6 +26,11 @@ dan proyek ini menggunakan [Semantic Versioning](https://semver.org/lang/id/).
   lolos (7 berkas, 0 error), dan vault rusak buatan sengaja tertangkap.
 - Langkah CI baru "Validate sample vault (dogfooding)" agar vault contoh tidak
   diam-diam rusak saat fitur berubah.
+- `docs/PLATFORM_STRATEGY.md`: keputusan resmi **Linux-only hingga 1.0** beserta
+  fakta portabilitas (`loom-core` 100% bebas GTK, `loom-app` terikat GTK4),
+  konsekuensi teknis (mis. `typst` tidak dibundel di Flatpak sehingga jalur
+  fallback PDF yang selalu dipakai), syarat sebelum porting, dan jalur teknis
+  pasca-1.0. Dirujuk dari PRD §7 dan README.
 
 ### Diubah
 - README: status pengembangan diluruskan menjadi **0.1.0 (Alpha)** sesuai

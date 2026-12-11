@@ -40,6 +40,12 @@ dan proyek ini menggunakan [Semantic Versioning](https://semver.org/lang/id/).
   langsung agar tidak bergantung pada `--`.
 - `bench_vault_large`: path vault kini di-escape sebelum ditulis ke JSON, supaya
   path yang memuat tanda kutip/garis miring terbalik tidak merusak berkas hasil.
+- `bench_vault_large`: metrik baru `manuscript_chapters()` per panggilan, untuk
+  mengukur biaya `fs::read_dir` yang dieksekusi pada setiap repaint UI.
+- `docs/PERFORMANCE.md` §4: temuan keempat — `App::vault_stats_line()` dan
+  `App::binder_project_subtitle()` berada di dalam `#[watch]`, jadi masing-masing
+  memicu `fs::read_dir` ke `Manuscript/` pada tiap update UI (termasuk saat
+  mengetik). Kandidat perbaikan: cache di `App`, segarkan saat vault berubah.
 - `docs/PLATFORM_STRATEGY.md`: keputusan resmi **Linux-only hingga 1.0** beserta
   fakta portabilitas (`loom-core` 100% bebas GTK, `loom-app` terikat GTK4),
   konsekuensi teknis (mis. `typst` tidak dibundel di Flatpak sehingga jalur

@@ -77,6 +77,7 @@ Vault sintetis dibuat di direktori sementara dan dihapus otomatis. Pakai
 | Quick search | `Vault::quick_search` — dijalankan tiap ketikan di `Ctrl+K` |
 | Hover preview | `Vault::resolve_hover_preview` — dijalankan saat kursor berhenti di `[[WikiLink]]` |
 | Backlinks | `Vault::backlinks_for_path` — dijalankan saat Inspektur dibuka |
+| `manuscript_chapters()` | Diukur per panggilan, karena dipanggil dari `#[watch]` di UI (lihat §4) |
 
 ### Cara membaca hasilnya
 
@@ -124,10 +125,22 @@ mesin/CPU, ukuran vault, angka sebelum & sesudah perubahan.
   ke `rebuild_all`, atau simpan hash konten di entri.
 - **Watcher tidak menambah biaya baca.** `VaultWatcher::start` hanya
   mendaftarkan `notify`; biaya utamanya ada di event, bukan saat start.
+- **Baris statistik UI memanggil `fs::read_dir` setiap repaint.** `App::vault_stats_line()`
+  dan `App::binder_project_subtitle()` ada di dalam `#[watch]` pada `view!`
+  (`app.rs:1099` dan `app.rs:2162`; `fs::read_dir`-nya di `vault.rs:451`), jadi
+  keduanya dijalankan ulang pada setiap update UI. Keduanya memanggil
+  `vault.manuscript_chapters()`, yang melakukan `fs::read_dir` ke `Manuscript/`
+  untuk mencari folder bab. Pada vault dengan puluhan bab ini berarti puluhan
+  syscall per repaint — dan repaint terjadi setiap kali state berubah (termasuk
+  tiap penekanan tombol saat mengetik). Metrik "manuscript_chapters() per
+  panggilan" pada benchmark mengukur biaya ini secara langsung. Perbaikan yang
+  disarankan: cache hasilnya di `App` dan segarkan hanya saat vault berubah
+  (`ReloadVault` / `ExternalFilesChanged`).
 
-Ketiga hal di atas adalah kandidat optimasi **setelah** ada angka dari mesin
+Keempat hal di atas adalah kandidat optimasi **setelah** ada angka dari mesin
 nyata — bukan sebelum. Mengoptimalkan tanpa mengukur adalah cara tercepat
-menambah kompleksitas tanpa manfaat.
+menambah kompleksitas tanpa manfaat. Urutannya tercatat sebagai item `2.7` di
+`docs/IMPROVEMENT_PLAN.md`.
 
 ---
 

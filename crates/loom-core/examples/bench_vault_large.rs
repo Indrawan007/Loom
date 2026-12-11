@@ -311,6 +311,7 @@ struct Results {
     quick_search: Measurement,
     hover_preview: Measurement,
     backlinks: Measurement,
+    manuscript_chapters: Measurement,
     md_files: usize,
     words: usize,
     entries: usize,
@@ -393,6 +394,18 @@ fn run_benchmarks(vault_path: &Path, iterations: usize) -> Results {
     });
     let backlink_n = manuscript_paths.len().min(iterations).max(1);
 
+    // Metrik khusus UI. `App::vault_stats_line()` dan `App::binder_project_subtitle()`
+    // berada di dalam `#[watch]` pada `view!`, jadi keduanya dipanggil ulang pada
+    // **setiap update UI**, bukan sekali saat vault dibuka. Masing-masing
+    // memanggil `vault.manuscript_chapters()`, yang membaca direktori
+    // `Manuscript/` dari disk (`fs::read_dir`) setiap kali dipanggil. Angka per
+    // panggilan di bawah ini karena itu menentukan biaya tiap repaint jendela.
+    let (chapters_elapsed, _) = time_it(|| {
+        for _ in 0..iterations {
+            let _ = warm_vault.manuscript_chapters();
+        }
+    });
+
     Results {
         parse_per_file: Measurement {
             label: "Parse + hitung kata (semua berkas)",
@@ -428,6 +441,11 @@ fn run_benchmarks(vault_path: &Path, iterations: usize) -> Results {
             label: "Backlinks per adegan",
             value: backlink_elapsed,
             per_unit: Some((backlink_n, "adegan")),
+        },
+        manuscript_chapters: Measurement {
+            label: "manuscript_chapters() per panggilan (read_dir)",
+            value: chapters_elapsed,
+            per_unit: Some((iterations, "panggilan")),
         },
         md_files: md_files.len(),
         words,
@@ -497,6 +515,7 @@ fn print_report(vault_path: &Path, r: &Results) {
         &r.quick_search,
         &r.hover_preview,
         &r.backlinks,
+        &r.manuscript_chapters,
     ] {
         let per_unit = match m.per_unit {
             Some((n, unit)) if n > 0 => {
@@ -575,6 +594,7 @@ fn to_json(vault_path: &Path, r: &Results) -> String {
         metric(&r.quick_search),
         metric(&r.hover_preview),
         metric(&r.backlinks),
+        metric(&r.manuscript_chapters),
     ]
     .join(",");
 

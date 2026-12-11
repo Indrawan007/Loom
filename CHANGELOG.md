@@ -26,6 +26,11 @@ dan proyek ini menggunakan [Semantic Versioning](https://semver.org/lang/id/).
   lolos (7 berkas, 0 error), dan vault rusak buatan sengaja tertangkap.
 - Langkah CI baru "Validate sample vault (dogfooding)" agar vault contoh tidak
   diam-diam rusak saat fitur berubah.
+- `docs/RELEASE_NOTES_v0.1.0-alpha.1.md`: draf catatan rilis alpha pertama —
+  metadata, checklist pra-tag, isi rilis, cara mencoba (distro & Flatpak),
+  batasan jujur (termasuk PDF jalur fallback di Flatpak dan `Cargo.lock` yang
+  belum di-commit), cara pengujian di CI, masalah yang sudah diketahui, dan
+  perintah `gh release create`.
 - `crates/loom-core/examples/bench_vault_large.rs`: generator vault sintetis
   (jumlah adegan/lore/bab dapat diatur, ULID asli, relasi `[[WikiLink]]` nyata)
   sekaligus benchmark headless untuk parse, buka vault dingin/hangat, rebuild

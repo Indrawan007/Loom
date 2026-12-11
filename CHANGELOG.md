@@ -41,6 +41,13 @@ dan proyek ini menggunakan [Semantic Versioning](https://semver.org/lang/id/).
   dipindah ke `crates/loom-app/src/inspector_controls.rs`, dan
   `QuickSwitcherWidgets` ke `crates/loom-app/src/quick_switcher.rs`.
   `app.rs` kini 5.010 baris (−10,3% dari 5.589). Perlu `cargo check`.
+- Ekstraksi langkah 4: enum `AppMsg` (153 baris) dipindah ke
+  `crates/loom-app/src/messages.rs` dan di-re-export `pub use` dari `app.rs`,
+  sehingga seluruh pemanggil lama tidak berubah. `app.rs` kini 4.860 baris
+  (−13% dari 5.589). Perlu `cargo check`.
+- Perbaikan ikutan: `buffer_text` dijadikan `pub(crate)` dan import yang
+  tidak terpakai (`CompileFormat`, `CompileOptions`) dibersihkan dari
+  `app.rs`.
 
 ### Dokumentasi audit (Batch 2)
 - Tambah `docs/AUDIT_BATCH2.md`: hasil audit `unwrap`/`expect` (hanya 11

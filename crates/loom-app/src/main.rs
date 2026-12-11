@@ -7,6 +7,7 @@ mod frontmatter_bar;
 mod i18n;
 mod inspector_controls;
 mod inspector_lists;
+mod messages;
 mod popovers;
 mod quick_switcher;
 mod scrivenings;

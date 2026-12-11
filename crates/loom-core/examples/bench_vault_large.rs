@@ -14,7 +14,15 @@
 //! # Ukuran lain + simpan hasil mentah
 //! cargo run --release -p loom-core --example bench_vault_large -- \
 //!     --scenes 2000 --lore 1000 --json /tmp/loom-bench.json
+//!
+//! # Setelah build, jalankan binary-nya langsung (bebas masalah `--`)
+//! cargo build --release -p loom-core --example bench_vault_large
+//! ./target/release/examples/bench_vault_large --scenes 2000 --lore 1000
 //! ```
+//!
+//! **Penting:** `--` wajib ada sebelum opsi benchmark. Semua di kirinya milik
+//! Cargo, semua di kanannya milik program ini. Tanpa `--`, Cargo akan protes
+//! `unexpected argument '--scenes' found`.
 //!
 //! Yang diukur (semua pada jalur kode yang benar-benar dipakai aplikasi):
 //!
@@ -521,6 +529,24 @@ fn print_report(vault_path: &Path, r: &Results) {
     );
 }
 
+/// Escape seperlunya agar path (yang bisa memuat tanda kutip, garis miring
+/// terbalik, atau karakter kontrol) tidak menghasilkan JSON yang rusak.
+fn json_escape(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for ch in value.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
 fn to_json(vault_path: &Path, r: &Results) -> String {
     fn metric(x: &Measurement) -> String {
         let (count, unit, per_unit_ms) = match x.per_unit {
@@ -533,10 +559,10 @@ fn to_json(vault_path: &Path, r: &Results) -> String {
         };
         format!(
             "{{\"label\":\"{}\",\"total_ms\":{:.3},\"count\":{},\"unit\":\"{}\",\"per_unit_ms\":{}}}",
-            x.label,
+            json_escape(x.label),
             ms(x.value),
             count,
-            unit,
+            json_escape(&unit),
             per_unit_ms
         )
     }
@@ -554,7 +580,7 @@ fn to_json(vault_path: &Path, r: &Results) -> String {
 
     format!(
         "{{\"vault\":\"{}\",\"files\":{},\"entries\":{},\"worldbuilding_entries\":{},\"words\":{},\"metrics\":[{}]}}",
-        vault_path.display(),
+        json_escape(&vault_path.display().to_string()),
         r.md_files,
         r.entries,
         r.lore_entries,

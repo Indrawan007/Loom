@@ -30,15 +30,34 @@ kapan pun — termasuk untuk mendeteksi regresi.
 cargo run --release -p loom-core --example bench_vault_large
 
 # Skala yang disebut PRD: novel 150.000+ kata
-cargo run --release -p loom-core --example bench_vault_large \
+cargo run --release -p loom-core --example bench_vault_large -- \
     --scenes 2000 --lore 1000 --chapters 40
 
 # Vault nyata (naskah Anda)
 cargo run --release -p loom-core --example bench_vault_large -- --vault ~/Novel
 
 # Simpan hasil untuk dibandingkan antar versi
-cargo run --release -p loom-core --example bench_vault_large \
-    --scenes 1000 --lore 500 --json /tmp/loom-bench-$(git rev-parse --short HEAD).json
+cargo run --release -p loom-core --example bench_vault_large -- \
+    --scenes 1000 --lore 500 --json "/tmp/loom-bench-$(git rev-parse --short HEAD).json"
+```
+
+> **Penting: `--` wajib ada sebelum opsi milik benchmark.**
+> Semua di kiri `--` milik Cargo (`--release`, `-p`, `--example`), semua di
+> kanan `--` milik program. Tanpa `--`, Cargo akan protes
+> `unexpected argument '--scenes' found`. Ini mudah hilang saat baris perintah
+> disalin dari dokumen yang di-*wrap* atau disambung dengan `\`.
+
+Kalau sudah pernah build, lebih ringkas dan bebas masalah `--`:
+
+```bash
+# Kompilasi sekali
+cargo build --release -p loom-core --example bench_vault_large
+
+# Lalu jalankan binary-nya langsung; semua argumen otomatis milik program
+./target/release/examples/bench_vault_large --scenes 2000 --lore 1000 --chapters 40
+
+# Bantuan opsi
+./target/release/examples/bench_vault_large --help
 ```
 
 Selalu pakai `--release`. Angka dari build `debug` tidak mewakili apa pun

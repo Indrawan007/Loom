@@ -35,6 +35,11 @@ dan proyek ini menggunakan [Semantic Versioning](https://semver.org/lang/id/).
 - `docs/PERFORMANCE.md`: cara mengukur performa, cara membaca hasil, metrik yang
   belum bisa diukur headless (RAM, input lag, cold start GUI), dan tiga temuan
   arsitektural (mis. `Vault::open` selalu me-rebuild seluruh indeks).
+- Dokumentasi benchmark memuat peringatan eksplisit bahwa `--` wajib ada sebelum
+  opsi benchmark, plus varian menjalankan `./target/release/examples/bench_vault_large`
+  langsung agar tidak bergantung pada `--`.
+- `bench_vault_large`: path vault kini di-escape sebelum ditulis ke JSON, supaya
+  path yang memuat tanda kutip/garis miring terbalik tidak merusak berkas hasil.
 - `docs/PLATFORM_STRATEGY.md`: keputusan resmi **Linux-only hingga 1.0** beserta
   fakta portabilitas (`loom-core` 100% bebas GTK, `loom-app` terikat GTK4),
   konsekuensi teknis (mis. `typst` tidak dibundel di Flatpak sehingga jalur

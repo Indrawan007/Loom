@@ -6,6 +6,7 @@ mod editor;
 mod frontmatter_bar;
 mod i18n;
 mod inspector_lists;
+mod popovers;
 mod scrivenings;
 mod shortcuts;
 mod state;

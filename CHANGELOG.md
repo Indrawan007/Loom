@@ -33,6 +33,10 @@ dan proyek ini menggunakan [Semantic Versioning](https://semver.org/lang/id/).
   `InspectorTab` dan helper `non_empty_trimmed`, `vault_contains` dipindah
   ke `crates/loom-app/src/state.rs` (modul baru tanpa GTK). Perlu
   `cargo check`.
+- Ekstraksi langkah 2: `popdown_parent_popover`, `confirm_trash`,
+  `build_lore_popover`, `build_snapshot_popover`, `build_targets_popover`
+  dipindah ke `crates/loom-app/src/popovers.rs`. `app.rs` kini 5.277 baris
+  (dari 5.589). Perlu `cargo check`.
 
 ### Dokumentasi audit (Batch 2)
 - Tambah `docs/AUDIT_BATCH2.md`: hasil audit `unwrap`/`expect` (hanya 11

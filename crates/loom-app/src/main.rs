@@ -5,9 +5,15 @@ mod corkboard;
 mod editor;
 mod frontmatter_bar;
 mod i18n;
+mod inspector_controls;
 mod inspector_lists;
+mod messages;
+mod popovers;
+mod quick_switcher;
 mod scrivenings;
 mod shortcuts;
+mod state;
+mod text_summary;
 
 use std::path::PathBuf;
 

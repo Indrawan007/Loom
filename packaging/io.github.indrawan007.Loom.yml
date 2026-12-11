@@ -25,7 +25,10 @@ modules:
   - name: loom
     buildsystem: simple
     build-commands:
-      - cargo build --release --locked -p loom-app
+      # `Cargo.lock` belum di-commit ke repo sehingga `--locked` akan gagal.
+      # Setelah lockfile di-commit (lihat docs/IMPROVEMENT_PLAN.md 3.8),
+      # kembalikan flag `--locked` agar build reproduksibel.
+      - cargo build --release -p loom-app
       - install -Dm755 target/release/loom /app/bin/loom
       - install -Dm644 packaging/io.github.indrawan007.Loom.desktop /app/share/applications/io.github.indrawan007.Loom.desktop
       - install -Dm644 packaging/io.github.indrawan007.Loom.metainfo.xml /app/share/metainfo/io.github.indrawan007.Loom.metainfo.xml

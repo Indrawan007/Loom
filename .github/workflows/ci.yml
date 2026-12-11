@@ -113,3 +113,34 @@ jobs:
           '
             exit $status
           fi
+
+      - name: Validate sample vault (dogfooding)
+        run: |
+          set +e
+          python3 scripts/check-sample-vault.py > /tmp/loom-vault.log 2>&1
+          status=$?
+          cat /tmp/loom-vault.log
+          if [ $status -ne 0 ]; then
+            python3 -c '
+          data = open("/tmp/loom-vault.log", errors="replace").read()[-3500:]
+          esc = data.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+          print(f"::error title=sample vault validation failure::{esc}")
+          '
+            exit $status
+          fi
+
+      - name: Benchmark loom-core on a generated vault (smoke)
+        run: |
+          set +e
+          cargo run --quiet -p loom-core --example bench_vault_large -- \
+            --scenes 100 --lore 50 --iterations 20 > /tmp/loom-bench.log 2>&1
+          status=$?
+          cat /tmp/loom-bench.log
+          if [ $status -ne 0 ]; then
+            python3 -c '
+          data = open("/tmp/loom-bench.log", errors="replace").read()[-3500:]
+          esc = data.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+          print(f"::error title=vault benchmark failure::{esc}")
+          '
+            exit $status
+          fi

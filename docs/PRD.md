@@ -3,9 +3,9 @@
 | Atribut | Detail |
 | :--- | :--- |
 | **Nama Proyek** | **Loom** *(Kode Nama)* |
-| **Versi Dokumen** | 1.1 |
-| **Tanggal Pembaruan** | 30 November 2026 |
-| **Platform Target** | Linux (Native Desktop — Wayland / X11) |
+| **Versi Dokumen** | 1.2 |
+| **Tanggal Pembaruan** | 11 Desember 2026 |
+| **Platform Target** | Linux (Native Desktop — Wayland / X11). **Linux-only hingga 1.0** — lihat [`PLATFORM_STRATEGY.md`](PLATFORM_STRATEGY.md) |
 | **Bahasa Pemrograman** | Rust |
 | **Arsitektur Paket** | Cargo Workspace (`loom-core` & `loom-app`) |
 | **Lisensi Target** | Open Source (`GPL-3.0-or-later` untuk aplikasi GUI, `MIT` untuk `loom-core`) |
@@ -49,7 +49,7 @@ Untuk menjaga kualitas kode, kemudahan *unit testing* tanpa layar GUI, dan kecep
 | **Konfigurasi & Metadata** | `serde`, `toml`, `serde_yml` | Membaca konfigurasi `.loom/project.toml` dan memproses YAML Frontmatter di bagian atas berkas `.md` (menggunakan alternatif aktif pengganti `serde_yaml` yang telah diarsipkan). |
 | **Identitas Berkas** | `ulid` | Menghasilkan ID unik pendek di Frontmatter/indeks agar urutan adegan dan tautan tetap utuh meskipun nama berkas diubah di luar aplikasi. |
 | **Pemantau Berkas** | `notify` | Mendeteksi perubahan, pembuatan, atau pemindahan berkas `.md` jika diedit melalui aplikasi eksternal atau `git`. |
-| **Ekspor PDF** | `typst` *(opsional via Cargo feature flag)* | Menghasilkan PDF berstandar industri percetakan secara *native* tanpa memerlukan instalasi LaTeX/Pandoc. Diisolasi dalam *feature flag* saat pengembangan agar *build* harian tetap cepat. |
+| **Ekspor PDF** | `typst` *(probe runtime, opsional)* | Menghasilkan PDF berstandar industri percetakan secara *native* tanpa LaTeX/Pandoc. **Bukan** *feature flag* Cargo: aplikasi memeriksa keberadaan biner `typst` di `PATH` saat runtime, dan bila tidak ada otomatis memakai penulis PDF 1.7 murni Rust (`pdf_export.rs`). Karena itu PDF selalu bisa diekspor, hanya kualitas tipografinya yang berbeda. Catatan: biner `typst` **tidak** dibundel di Flatpak, jadi pengguna Flatpak selalu mendapat jalur fallback. |
 | **Ekspor eBook & Dokumen** | `epub-builder`, `docx-rs` | Mengekspor naskah langsung menjadi format `.epub` dan `.docx` untuk kebutuhan pengiriman ke penerbit/editor. |
 
 ---
@@ -160,6 +160,8 @@ Novel-Saya/
 
 - **Performa:**
   - Waktu buka aplikasi (*cold start*) di bawah **0,5 detik** pada SSD standar.
+    *Cara verifikasi:* `cargo run --release -p loom-core --example bench_vault_large`
+    untuk jalur baca vault, lalu prosedur GUI di [`PERFORMANCE.md`](PERFORMANCE.md).
   - Penggunaan memori (RAM) saat *idle* di bawah **80 MB**.
   - Tetap responsif tanpa jeda ketikan (*input lag* < 16ms) untuk proyek novel berukuran **150.000+ kata** (ratusan berkas adegan dan catatan *lore*).
 - **Keamanan & Integritas Data:**
@@ -168,6 +170,8 @@ Novel-Saya/
 - **Distribusi Ekosistem Linux:**
   - **Target Utama:** **Flatpak** (Flathub) dengan izin *filesystem portal* yang rapi agar kompatibel lintas distribusi.
   - **Target Sekunder:** Paket **AUR** (Arch Linux), `.deb` (Debian/Ubuntu), `.rpm` (Fedora), dan `AppImage`.
+
+- **Strategi Platform:** Loom **Linux-only hingga 1.0**. Keputusan, alasan, konsekuensi teknis, syarat, dan jalur porting pasca-1.0 didokumentasikan di [`PLATFORM_STRATEGY.md`](PLATFORM_STRATEGY.md). Ringkasnya: `loom-core` 100% bebas GTK dan portabel; `loom-app` terikat GTK4. Porting = menulis ulang lapisan UI, jadi tidak dimulai sebelum 1.0 stabil di Flathub.
 
 ---
 
@@ -209,5 +213,5 @@ Pengembangan dibagi menjadi **4 Fase terukur** agar rilis awal cepat tercapai da
 Agar fokus rilis versi `1.0` tetap tajam dan selesai tepat waktu, fitur berikut **sengaja ditunda** ke versi pasca-1.0:
 - Sinkronisasi awan berpemilik (*proprietary cloud sync*) dan kolaborasi *real-time* multipengguna (pengguna dapat memakai Git, Syncthing, atau Nextcloud karena berbasis *plain-text*).
 - Tampilan *Graph View* visual dua dimensi bergaya jaring laba-laba (fokus V1.0 adalah *Backlinks* dan *Hover Preview* yang jauh lebih fungsional saat menulis novel).
-- Versi Windows, macOS, atau Mobile (fokus 100% menjadi aplikasi *first-class citizen* terbaik di Linux).
+- Versi Windows, macOS, atau Mobile (fokus 100% menjadi aplikasi *first-class citizen* terbaik di Linux). Keputusan ini bersifat resmi dan dijabarkan di [`PLATFORM_STRATEGY.md`](PLATFORM_STRATEGY.md), termasuk syarat & jalur bila kelak ditinjau ulang pasca-1.0.
 - Integrasi *Generative AI* bawaan di dalam editor (menjaga aplikasi tetap ringan, privat, dan murni berfokus pada kerajinan menulis manusia).

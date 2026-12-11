@@ -13,6 +13,8 @@ authors = ["Loom Contributors"]
 repository = "https://github.com/Indrawan007/Loom"
 
 [workspace.dependencies]
+# Pin eksak: API docx-rs berubah antar patch 0.4.x; longgarkan hanya setelah
+# `cargo update -p docx-rs` + test ekspor DOCX hijau (lihat IMPROVEMENT_PLAN 2.5).
 docx-rs = { version = "=0.4.19", default-features = false }
 epub-builder = { version = "0.7", default-features = false, features = ["zip-library"] }
 loom-core = { path = "crates/loom-core" }

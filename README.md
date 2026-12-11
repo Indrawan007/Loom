@@ -1,12 +1,23 @@
 # Loom
 
+![CI](https://github.com/Indrawan007/Loom/actions/workflows/ci.yml/badge.svg)
+
 **Loom** adalah studio penulisan novel & *worldbuilding* berbasis Markdown (*local-first*) yang dirancang secara *native* untuk desktop Linux menggunakan **Rust**, **GTK4**, **Libadwaita**, **Relm4**, dan **GtkSourceView 5**.
+
+> **Platform:** Linux saja untuk saat ini (lihat [Strategi Platform](docs/PLATFORM_STRATEGY.md)). Vault-mu tetap Markdown biasa, jadi bisa dibaca di sistem apa pun; aplikasi Loom belum tersedia untuk Windows/macOS.
 
 Loom memadukan manajemen struktur naskah ala *Scrivener* (**The Binder**, Bab & Adegan, *Scrivenings*, **Corkboard**, *Snapshots*, **The Compiler** ke EPUB/PDF/DOCX/MD) dengan manajemen dunia cerita berjejaring ala *Obsidian* (`[[WikiLinks]]`, *Hover Preview*, *Backlinks*, `#tags`, *Split View*, dan *Hybrid Live-Preview*).
 
 ---
 
-## Status Peta Jalan V1.0 — Seluruh Fase (Fase 1–4) Selesai
+## Status Pengembangan — 0.1.0 (Alpha)
+
+> **Catatan versi:** versi saat ini adalah **0.1.0 (alpha)** sesuai `Cargo.toml`.
+> Fitur Fase 1–4 pada peta jalan di bawah ini sudah *terimplementasi*, tetapi
+> belum dirilis sebagai versi stabil 1.0. Daftar perbaikan yang sedang
+> dikerjakan bertahap dapat dilihat di
+> [`docs/IMPROVEMENT_PLAN.md`](docs/IMPROVEMENT_PLAN.md), dan riwayat
+> perubahan di [`CHANGELOG.md`](CHANGELOG.md).
 
 ### 1. Manajemen Proyek, Binder, & Indeks SQLite (`loom-core` + `loom-app`)
 - **Local-First Vault:** Proyek hanyalah folder biasa berisi berkas `.md` murni (ramah Git, Syncthing, dan backup cloud).
@@ -41,18 +52,29 @@ Loom memadukan manajemen struktur naskah ala *Scrivener* (**The Binder**, Bab & 
 
 ---
 
+## Tangkapan Layar
+
+> Screenshot resmi belum tersedia — pengambilan gambar membutuhkan mesin
+> Linux dengan GUI. Panduan cara mengambilnya ada di
+> [`docs/screenshots/README.md`](docs/screenshots/README.md). Sementara itu,
+> jalankan contoh vault untuk melihat tampilannya secara langsung:
+>
+> ```bash
+> cargo run -p loom-app -- examples/sample-vault
+> ```
+
 ## Struktur Workspace
 
 ```text
 Loom/
 ├── Cargo.toml                  # Definisi Cargo Workspace
-├── docs/
-│   └── PRD.md                  # Product Requirements Document (v1.1)
+├── docs/                       # PRD, strategi platform, rencana perbaikan, audit, panduan screenshot
 ├── crates/
 │   ├── loom-core/              # Engine murni Rust (Vault, SQLite Index, Watcher, WikiLinks, Live-Preview, Compiler EPUB/PDF/DOCX/MD/Typst)
 │   └── loom-app/               # Aplikasi desktop GTK4 + Libadwaita + Relm4 + GtkSourceView 5 (Binder, Editor, Scrivenings, Corkboard, Compiler UI)
 ├── examples/
 │   └── sample-vault/           # Contoh proyek novel siap buka ("Lautan Kabut Utara")
+├── scripts/                    # verify-batch2.sh (fmt/clippy/test) & check-sample-vault.py (validator vault)
 └── packaging/                  # Manifest Flatpak, berkas .desktop, AppStream MetaInfo, & ikon SVG
 ```
 
@@ -131,10 +153,20 @@ Pastikan paket *development headers* untuk **GTK4**, **Libadwaita**, dan **GtkSo
 ## Dokumentasi
 
 - [**Product Requirements Document (PRD)**](docs/PRD.md)
+- [**Rencana Perbaikan (Improvement Plan)**](docs/IMPROVEMENT_PLAN.md)
+- [**Strategi Platform**](docs/PLATFORM_STRATEGY.md) — mengapa Loom Linux-only hingga 1.0
+- [**Performa (cara mengukur)**](docs/PERFORMANCE.md)
+- [**Draf Catatan Rilis v0.1.0-alpha.1**](docs/RELEASE_NOTES_v0.1.0-alpha.1.md)
+- [**Changelog**](CHANGELOG.md)
+- [**Panduan Berkontribusi**](CONTRIBUTING.md)
 
 ## Lisensi
 
-- **`loom-core`**: MIT License
-- **`loom-app` (GUI)**: GPL-3.0-or-later
+Lisensi bersifat per-crate (dual license):
+
+- **`loom-core`**: [MIT License](LICENSE-MIT) — lihat juga
+  [`crates/loom-core/LICENSE`](crates/loom-core/LICENSE)
+- **`loom-app` (GUI)**: [GPL-3.0-or-later](LICENSE-GPL-3.0) — lihat juga
+  [`crates/loom-app/LICENSE`](crates/loom-app/LICENSE)
 
 Indikator penyimpanan pada floating bar: titik hijau berarti tersimpan; oranye berarti ada perubahan yang belum tersimpan. Arahkan kursor ke titik untuk melihat keterangannya.

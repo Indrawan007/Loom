@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use loom_core::{
     compile_and_export, parse_document, read_snapshot_content, read_text_file, summarize_diff,
-    update_frontmatter_in_raw, write_atomic, CompileFormat, CompileOptions, DailyGoalSnapshot,
+    update_frontmatter_in_raw, write_atomic, DailyGoalSnapshot,
     EditorAppearance, EditorFontFamily, SceneStatus, TextStats, Vault, VaultSection, VaultWatcher,
 };
 use relm4::adw;
@@ -25,466 +25,15 @@ use crate::inspector_lists::{
     BacklinkRowInit, BacklinkRowItem, BacklinkRowOutput, SnapshotRowInit, SnapshotRowItem,
     SnapshotRowOutput, TrashRowInit, TrashRowItem, TrashRowOutput,
 };
+use crate::inspector_controls::InspectorControls;
+use crate::quick_switcher::QuickSwitcherWidgets;
+use crate::popovers::{build_lore_popover, build_snapshot_popover, build_targets_popover, confirm_trash, popdown_parent_popover};
 use crate::scrivenings::ScriveningsChapterView;
 use crate::shortcuts::install_window_shortcuts;
+use crate::state::{non_empty_trimmed, vault_contains, AppTheme, CenterState, InspectorTab};
+use crate::text_summary;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AppTheme {
-    System,
-    Light,
-    Dark,
-    Sepia,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CenterState {
-    Welcome,
-    EmptyVault,
-    Editor,
-    Scrivenings,
-    Corkboard,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum InspectorTab {
-    #[default]
-    Notes,
-    Links,
-    Goals,
-}
-
-#[derive(Debug, Clone)]
-pub enum AppMsg {
-    /// Opens a native folder chooser to load an existing Vault.
-    RequestOpenVaultDialog,
-    /// Opens a native folder chooser to initialize a brand-new Loom Vault.
-    RequestInitVaultDialog,
-    /// Opens the bundled `examples/sample-vault` starter project if available.
-    OpenSampleVault,
-    /// Loads the Vault at `PathBuf`.
-    LoadVault(PathBuf),
-    /// Initializes a new Vault scaffold at `PathBuf` and opens it.
-    InitVaultAt(PathBuf),
-    /// Reloads the active Vault directory tree and SQLite index from disk.
-    ReloadVault,
-    /// Triggered by `notify` background watcher when `.md` files are modified outside Loom.
-    ExternalFilesChanged(Vec<PathBuf>),
-    /// Opens a specific Markdown document inside the primary center editor.
-    OpenDocument(PathBuf),
-    /// Opens a reference note or scene inside the right-hand Split View pane.
-    OpenInSplitView(PathBuf),
-    /// Toggles the Split View reference pane (`Ctrl+Shift+\`).
-    ToggleSplitView,
-    /// Closes the Split View reference pane.
-    CloseSplitView,
-    /// Triggered when the user edits the Split View reference buffer.
-    SplitBufferEdited(String),
-    /// Debounced 2-second auto-save timer tick for the Split View buffer.
-    SplitAutoSaveTick(u64),
-    /// Opens an entire Chapter folder in Continuous Mode (*Scrivenings*).
-    OpenChapterScrivenings(String),
-    /// Updates Right Inspector context when keyboard focus enters a scene inside Scrivenings.
-    ScriveningsFocusScene(PathBuf),
-    /// Triggered whenever a scene inside Continuous Mode (*Scrivenings*) is edited.
-    ScriveningsSceneEdited { path: PathBuf, content: String },
-    /// Debounced 2-second auto-save timer tick for a Scrivenings scene.
-    ScriveningsAutoSaveTick { path: PathBuf, rev: u64 },
-    /// Triggered whenever the user edits the active single-scene buffer in `GtkSourceView`.
-    BufferEdited(String),
-    /// Debounced 2-second auto-save timer tick carrying the edit revision at schedule time.
-    AutoSaveTick(u64),
-    /// Immediately writes any pending buffer modifications atomically (`Ctrl+S` or file switch).
-    SaveNow,
-    ResolveConflict { path: PathBuf, original_local: String, disk: String, merged: Option<String> },
-    SaveConflictCopy { path: PathBuf, original_local: String, content: String, output: PathBuf },
-    RequestQuit,
-    /// Triggered when the user edits Status, POV, Synopsis, or Author Notes in Right Inspector.
-    InspectorMetadataEdited,
-    /// Adds or updates a custom YAML Frontmatter key-value property from the Properties Table UI.
-    UpsertExtraProperty { key: String, value: String },
-    /// Removes a custom YAML Frontmatter property key from the Properties Table UI.
-    RemoveExtraProperty(String),
-    /// Opens the Quick Switcher (`Ctrl+K` / `Ctrl+P`).
-    ToggleQuickSwitcher,
-    /// Refreshes Quick Switcher results from SQLite as the user types.
-    QuickSearchChanged(String),
-    /// Creates a new Scene `.md` file inside `Manuscript/<chapter>/`.
-    CreateScene { chapter: String, title: String },
-    CreateChapter(String),
-    RequestSceneInChapter(String),
-    RequestRenameChapter,
-    RequestRenameChapterFor(String),
-    RenameChapter { chapter: String, title: String },
-    /// Creates a new Worldbuilding `.md` note inside `Worldbuilding/<category>/`.
-    CreateLoreNote { category: String, title: String },
-    /// Resolves or creates a `[[WikiLink]]` target on `Ctrl+Click` / `Ctrl+Shift+Click`.
-    FollowOrCreateWikiLink {
-        target: String,
-        open_in_split: bool,
-    },
-    /// Reorders a Manuscript scene via Drag-and-Drop and saves `.loom/project.toml`.
-    ReorderManuscript { dragged: PathBuf, target: PathBuf },
-    /// Moves a Manuscript scene up (`-1`) or down (`+1`) within its Chapter.
-    MoveManuscriptOffset { path: PathBuf, offset: isize },
-    /// Soft-deletes the active document into `.loom/trash/`.
-    MoveActiveToTrash,
-    ConfirmTrashEntry(PathBuf),
-    ConfirmTrashChapter(String),
-    TrashEntry(PathBuf),
-    TrashChapter(String),
-    /// Restores a soft-deleted document from `.loom/trash/`.
-    RestoreFromTrash(String),
-    ConfirmPermanentDelete(String),
-    PermanentDelete(String),
-    /// Captures a local Snapshot of the active document (`Ctrl+Shift+S` or Inspector button).
-    TakeSnapshot(Option<String>),
-    /// Restores a specific Snapshot ID onto the active document (auto-backing up current text first).
-    RestoreSnapshot(String),
-    /// Updates Daily Writing Goal and Total Manuscript Word Goal in `.loom/project.toml`.
-    UpdateTargets {
-        daily_words: usize,
-        manuscript_words: usize,
-    },
-    /// Toggles the Left Binder sidebar (`Ctrl+\`).
-    ToggleBinder,
-    /// Toggles the Right Inspector sidebar (`Ctrl+Alt+I`).
-    ToggleInspector,
-    /// Toggles Distraction-Free / Zen Mode (`Ctrl+Shift+D` / `F11`).
-    ToggleDistractionFree,
-    /// Exits Zen Mode cleanly when `Escape` or the corner restore button is triggered.
-    ExitZenMode,
-    /// Toggles Hybrid Live-Preview vs Pure Source Mode (`Ctrl+M`).
-    ToggleLivePreview,
-    /// Toggles Focus Mode paragraph dimming (`Ctrl+Shift+F`).
-    ToggleFocusMode,
-    /// Toggles Typewriter vertical centering (`Ctrl+Shift+T`).
-    ToggleTypewriterMode,
-    /// Toggles Smart Typography (`—`, `…`, curly quotes).
-    ToggleSmartTypography,
-    /// Switches color scheme (`System`, `Light`, `Dark`, `Sepia`).
-    SetTheme(AppTheme),
-    /// Synchronizes `GtkSourceView` syntax scheme when system dark-mode preference changes.
-    SyncEditorColorScheme,
-    /// Toggles the interactive Corkboard index-card view (`Ctrl+Shift+C`).
-    ToggleCorkboard,
-    /// Switches workspace back from Corkboard to the active prose Editor.
-    ShowEditorView,
-    /// Switches the active section tab inside the Right Inspector.
-    SetInspectorTab(InspectorTab),
-    /// Opens a specific Chapter inside the Corkboard view.
-    OpenChapterCorkboard(String),
-    /// Filters the Corkboard view to a specific Chapter (`Some`) or all Chapters (`None`).
-    SetCorkboardFilter(Option<String>),
-    /// Saves inline-edited synopsis from a Corkboard index card to YAML Frontmatter.
-    UpdateCardSynopsis { path: PathBuf, synopsis: String },
-    /// Opens the modal Manuscript Compiler & Book Export dialog (`Ctrl+Shift+E`).
-    OpenCompilerDialog,
-    /// Opens the modal Project & Vault Settings dialog (`Pengaturan Proyek & Vault`).
-    OpenProjectSettingsDialog,
-    /// Saves updated book metadata and writing goals to `.loom/project.toml`.
-    SaveProjectSettings {
-        title: String,
-        subtitle: String,
-        author: String,
-        language: String,
-        daily_words: usize,
-        manuscript_words: usize,
-    },
-    /// Closes the currently open Vault cleanly and returns to the Welcome Studio Hub.
-    CloseVault,
-    /// Executes manuscript compilation and exports to the chosen file path.
-    RunCompileExport {
-        options: CompileOptions,
-        format: CompileFormat,
-        output_path: PathBuf,
-    },
-    /// Updates the editor font family (`Serif`, `Sans`, `Monospace`).
-    SetFontFamily(EditorFontFamily),
-    /// Adjusts the editor font size by `delta` points (clamped `11..=26`).
-    AdjustFontSize(i32),
-    /// Sets maximum editor prose column width (`max_line_width_px`).
-    SetMaxColumnWidth(u32),
-    /// Sets editor wrapped-line vertical spacing (`line_spacing_px`).
-    SetLineSpacing(u32),
-}
-
-struct InspectorControls {
-    status_dropdown: gtk::DropDown,
-    status_sig: glib::SignalHandlerId,
-    pov_entry: gtk::Entry,
-    pov_sig: glib::SignalHandlerId,
-    synopsis_view: gtk::TextView,
-    synopsis_buf: gtk::TextBuffer,
-    synopsis_sig: glib::SignalHandlerId,
-    notes_view: gtk::TextView,
-    notes_buf: gtk::TextBuffer,
-    notes_sig: glib::SignalHandlerId,
-}
-
-impl InspectorControls {
-    fn new(sender: &ComponentSender<App>) -> Self {
-        let status_dropdown = gtk::DropDown::from_strings(&[
-            "— No Status —",
-            "To Do",
-            "First Draft",
-            "Revised",
-            "Final",
-        ]);
-        status_dropdown.set_hexpand(true);
-        let status_sig = {
-            let tx = sender.input_sender().clone();
-            status_dropdown.connect_selected_notify(move |_| {
-                let _ = tx.send(AppMsg::InspectorMetadataEdited);
-            })
-        };
-
-        let pov_entry = gtk::Entry::new();
-        pov_entry.set_placeholder_text(Some("e.g. Alex Morgan"));
-        pov_entry.set_hexpand(true);
-        let pov_sig = {
-            let tx = sender.input_sender().clone();
-            pov_entry.connect_changed(move |_| {
-                let _ = tx.send(AppMsg::InspectorMetadataEdited);
-            })
-        };
-
-        let synopsis_buf = gtk::TextBuffer::new(None);
-        let synopsis_view = gtk::TextView::with_buffer(&synopsis_buf);
-        synopsis_view.set_wrap_mode(gtk::WrapMode::WordChar);
-        synopsis_view.set_height_request(72);
-        synopsis_view.add_css_class("inspector-editor-box");
-        let synopsis_sig = {
-            let tx = sender.input_sender().clone();
-            synopsis_buf.connect_changed(move |_| {
-                let _ = tx.send(AppMsg::InspectorMetadataEdited);
-            })
-        };
-
-        let notes_buf = gtk::TextBuffer::new(None);
-        let notes_view = gtk::TextView::with_buffer(&notes_buf);
-        notes_view.set_wrap_mode(gtk::WrapMode::WordChar);
-        notes_view.set_height_request(72);
-        notes_view.add_css_class("inspector-editor-box");
-        let notes_sig = {
-            let tx = sender.input_sender().clone();
-            notes_buf.connect_changed(move |_| {
-                let _ = tx.send(AppMsg::InspectorMetadataEdited);
-            })
-        };
-
-        Self {
-            status_dropdown,
-            status_sig,
-            pov_entry,
-            pov_sig,
-            synopsis_view,
-            synopsis_buf,
-            synopsis_sig,
-            notes_view,
-            notes_buf,
-            notes_sig,
-        }
-    }
-
-    fn sync_from_metadata(
-        &self,
-        status: Option<SceneStatus>,
-        pov: Option<&str>,
-        synopsis: Option<&str>,
-        notes: Option<&str>,
-    ) {
-        let desired_idx = SceneStatus::to_dropdown_index(status);
-        if self.status_dropdown.selected() != desired_idx {
-            self.status_dropdown.block_signal(&self.status_sig);
-            self.status_dropdown.set_selected(desired_idx);
-            self.status_dropdown.unblock_signal(&self.status_sig);
-        }
-
-        let desired_pov = pov.unwrap_or("");
-        if self.pov_entry.text().as_str() != desired_pov {
-            self.pov_entry.block_signal(&self.pov_sig);
-            self.pov_entry.set_text(desired_pov);
-            self.pov_entry.unblock_signal(&self.pov_sig);
-        }
-
-        let desired_synopsis = synopsis.unwrap_or("");
-        let cur_syn = buffer_text(&self.synopsis_buf);
-        if cur_syn != desired_synopsis {
-            self.synopsis_buf.block_signal(&self.synopsis_sig);
-            self.synopsis_buf.set_text(desired_synopsis);
-            self.synopsis_buf.unblock_signal(&self.synopsis_sig);
-        }
-
-        let desired_notes = notes.unwrap_or("");
-        let cur_notes = buffer_text(&self.notes_buf);
-        if cur_notes != desired_notes {
-            self.notes_buf.block_signal(&self.notes_sig);
-            self.notes_buf.set_text(desired_notes);
-            self.notes_buf.unblock_signal(&self.notes_sig);
-        }
-    }
-
-    fn read_values(&self) -> (Option<SceneStatus>, Option<String>, Option<String>, Option<String>) {
-        let status = SceneStatus::from_dropdown_index(self.status_dropdown.selected());
-        let pov = non_empty_trimmed(self.pov_entry.text().as_str());
-        let synopsis = non_empty_trimmed(&buffer_text(&self.synopsis_buf));
-        let notes = non_empty_trimmed(&buffer_text(&self.notes_buf));
-        (status, pov, synopsis, notes)
-    }
-}
-
-struct QuickSwitcherWidgets {
-    popover: gtk::Popover,
-    search_entry: gtk::Entry,
-    results_box: gtk::Box,
-}
-
-impl QuickSwitcherWidgets {
-    fn new(sender: &ComponentSender<App>) -> Self {
-        let popover = gtk::Popover::new();
-        let vbox = gtk::Box::new(gtk::Orientation::Vertical, 6);
-        vbox.set_margin_top(10);
-        vbox.set_margin_bottom(10);
-        vbox.set_margin_start(10);
-        vbox.set_margin_end(10);
-        vbox.set_width_request(330);
-
-        let search_entry = gtk::Entry::new();
-        search_entry.set_placeholder_text(Some(
-            "Search scenes, characters, or #tags...",
-        ));
-
-        let scroller = gtk::ScrolledWindow::new();
-        scroller.set_hscrollbar_policy(gtk::PolicyType::Never);
-        scroller.set_min_content_height(210);
-        let results_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
-        scroller.set_child(Some(&results_box));
-
-        {
-            let tx = sender.input_sender().clone();
-            search_entry.connect_changed(move |entry| {
-                let _ = tx.send(AppMsg::QuickSearchChanged(entry.text().to_string()));
-            });
-        }
-
-        vbox.append(&search_entry);
-        vbox.append(&scroller);
-        popover.set_child(Some(&vbox));
-
-        Self {
-            popover,
-            search_entry,
-            results_box,
-        }
-    }
-
-    fn populate_results(&self, vault: Option<&Vault>, query: &str, sender: &ComponentSender<App>) {
-        while let Some(child) = self.results_box.first_child() {
-            self.results_box.remove(&child);
-        }
-
-        let Some(vault) = vault else {
-            return;
-        };
-
-        let matches = vault.quick_search(query, 14);
-        if matches.is_empty() {
-            let empty_lbl = gtk::Label::new(Some("No matching notes."));
-            empty_lbl.add_css_class("inspector-stat-label");
-            self.results_box.append(&empty_lbl);
-            return;
-        }
-
-        for cand in matches {
-            let row = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-
-            let open_btn = gtk::Button::new();
-            open_btn.add_css_class("flat");
-            open_btn.set_hexpand(true);
-
-            let icon_name = if cand.is_worldbuilding {
-                "user-bookmarks-symbolic"
-            } else {
-                "document-text-symbolic"
-            };
-            let row_content = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-            let icon_img = gtk::Image::from_icon_name(icon_name);
-            icon_img.set_pixel_size(14);
-            icon_img.set_opacity(0.62);
-            icon_img.set_valign(gtk::Align::Center);
-
-            let text_col = gtk::Box::new(gtk::Orientation::Vertical, 1);
-            text_col.set_hexpand(true);
-            let top_line = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-            let title_lbl = gtk::Label::new(Some(&cand.title));
-            title_lbl.set_hexpand(true);
-            title_lbl.set_halign(gtk::Align::Start);
-            title_lbl.set_ellipsize(gtk::pango::EllipsizeMode::End);
-            let grp_lbl = gtk::Label::new(Some(&humanize_group_name(&cand.group)));
-            grp_lbl.add_css_class("word-pill");
-            top_line.append(&title_lbl);
-            top_line.append(&grp_lbl);
-            text_col.append(&top_line);
-
-            if let Some(syn) = &cand.synopsis {
-                let syn_lbl = gtk::Label::new(Some(syn));
-                syn_lbl.set_halign(gtk::Align::Start);
-                syn_lbl.set_ellipsize(gtk::pango::EllipsizeMode::End);
-                syn_lbl.add_css_class("inspector-stat-label");
-                text_col.append(&syn_lbl);
-            }
-            row_content.append(&icon_img);
-            row_content.append(&text_col);
-            open_btn.set_child(Some(&row_content));
-
-            {
-                let tx = sender.input_sender().clone();
-                let p = cand.path.clone();
-                let pop_weak = self.popover.downgrade();
-                open_btn.connect_clicked(move |_| {
-                    if let Some(pop) = pop_weak.upgrade() {
-                        pop.popdown();
-                    }
-                    let _ = tx.send(AppMsg::OpenDocument(p.clone()));
-                });
-            }
-
-            let split_btn = gtk::Button::from_icon_name("view-dual-symbolic");
-            split_btn.add_css_class("flat");
-            split_btn.set_tooltip_text(Some("Open in Split View"));
-            {
-                let tx = sender.input_sender().clone();
-                let p = cand.path.clone();
-                let pop_weak = self.popover.downgrade();
-                split_btn.connect_clicked(move |_| {
-                    if let Some(pop) = pop_weak.upgrade() {
-                        pop.popdown();
-                    }
-                    let _ = tx.send(AppMsg::OpenInSplitView(p.clone()));
-                });
-            }
-
-            row.append(&open_btn);
-            row.append(&split_btn);
-            self.results_box.append(&row);
-        }
-    }
-}
-
-fn buffer_text(buf: &gtk::TextBuffer) -> String {
-    let start = buf.start_iter();
-    let end = buf.end_iter();
-    buf.text(&start, &end, false).to_string()
-}
-
-fn non_empty_trimmed(s: &str) -> Option<String> {
-    let t = s.trim();
-    if t.is_empty() {
-        None
-    } else {
-        Some(t.to_string())
-    }
-}
+pub use crate::messages::AppMsg;
 
 pub struct App {
     main_window: adw::ApplicationWindow,
@@ -656,8 +205,7 @@ impl App {
     }
 
     fn chapter_display(&self, group: &str) -> String {
-        self.vault.as_ref().and_then(|v| v.config.binder.chapter_titles.get(group))
-            .cloned().unwrap_or_else(|| humanize_group_name(group))
+        text_summary::chapter_display(self.vault.as_ref(), group)
     }
 
     fn topbar_breadcrumb(&self) -> String {
@@ -695,13 +243,10 @@ impl App {
     }
 
     fn save_state_label(&self) -> String {
-        if self.active_file.is_none() && self.scrivenings_chapter.is_none() && self.split_file.is_none() {
-            String::new()
-        } else if self.has_any_dirty() {
-            self.locale.tr("Ada perubahan yang belum disimpan", "Unsaved changes").to_string()
-        } else {
-            self.locale.tr("Tersimpan", "Saved").to_string()
-        }
+        let has_document = self.active_file.is_some()
+            || self.scrivenings_chapter.is_some()
+            || self.split_file.is_some();
+        text_summary::save_state_label(self.locale, has_document, self.has_any_dirty())
     }
 
     fn daily_progress(&self) -> DailyGoalSnapshot {
@@ -716,95 +261,31 @@ impl App {
     }
 
     fn manuscript_total_words(&self) -> usize {
-        self.vault
-            .as_ref()
-            .map(Vault::manuscript_word_count)
-            .unwrap_or(0)
+        text_summary::total_words(self.vault.as_ref())
     }
 
     fn vault_short_path(&self) -> String {
-        let Some(vault) = &self.vault else {
-            return String::new();
-        };
-        let raw = vault.root.display().to_string();
-        if let Ok(home) = std::env::var("HOME") {
-            if !home.is_empty() {
-                if let Some(rest) = raw.strip_prefix(&home) {
-                    return format!("~{rest}");
-                }
-            }
-        }
-        raw
+        text_summary::short_path(self.vault.as_ref())
     }
 
     fn vault_author_line(&self) -> String {
-        let Some(vault) = &self.vault else {
-            return String::new();
-        };
-        let author = vault.config.book.author.trim();
-        let sub = vault.config.book.subtitle.trim();
-        match (!author.is_empty(), !sub.is_empty()) {
-            (true, true) => format!("{sub}  ·  {author}"),
-            (true, false) => format!("{} {author}", self.locale.tr("Oleh", "By")),
-            (false, true) => sub.to_string(),
-            (false, false) => self
-                .locale
-                .tr("Vault Markdown Lokal", "Local Markdown Vault")
-                .to_string(),
-        }
+        text_summary::author_line(self.vault.as_ref(), self.locale)
     }
 
     fn vault_stats_line(&self) -> String {
-        let Some(vault) = &self.vault else {
-            return String::new();
-        };
-        let chapters = vault.manuscript_chapters().len();
-        let scenes = vault.manuscript_scenes(None).len();
-        let lore = vault
-            .entries
-            .iter()
-            .filter(|e| e.section == VaultSection::Worldbuilding)
-            .count();
-        let words = format_count(vault.manuscript_word_count(), self.locale);
-        match self.locale {
-            UiLocale::Id => {
-                format!("{chapters} Bab  ·  {scenes} Adegan  ·  {lore} Lore  ·  {words} Kata")
-            }
-            UiLocale::En => {
-                format!("{chapters} Ch  ·  {scenes} Scenes  ·  {lore} Lore  ·  {words} Words")
-            }
-        }
+        text_summary::stats_line(self.vault.as_ref(), self.locale)
     }
 
     fn binder_project_subtitle(&self) -> String {
-        let Some(vault) = &self.vault else {
-            return String::new();
-        };
-        let chapters = vault.manuscript_chapters().len();
-        let scenes = vault.manuscript_scenes(None).len();
-        let words = format_count(vault.manuscript_word_count(), self.locale);
-        let author = vault.config.book.author.trim();
-        let counts = match self.locale {
-            UiLocale::Id => format!("{chapters} bab · {scenes} adegan · {words} kata"),
-            UiLocale::En => format!("{chapters} ch · {scenes} scenes · {words} w"),
-        };
-        if author.is_empty() {
-            counts
-        } else {
-            format!("{author}  ·  {counts}")
-        }
+        text_summary::project_subtitle(self.vault.as_ref(), self.locale)
     }
 
     fn manuscript_goal_words(&self) -> usize {
-        self.vault
-            .as_ref()
-            .map(|v| v.config.targets.manuscript_words.max(1))
-            .unwrap_or(80_000)
+        text_summary::goal_words(self.vault.as_ref())
     }
 
     fn manuscript_goal_fraction(&self) -> f64 {
-        let ratio = self.manuscript_total_words() as f64 / self.manuscript_goal_words() as f64;
-        ratio.clamp(0.0, 1.0)
+        text_summary::goal_fraction(self.vault.as_ref())
     }
 
     fn notify_toast(&self, message: &str) {
@@ -1232,7 +713,9 @@ impl App {
         actions.set_max_children_per_line(3);
         actions.set_column_spacing(8);
         actions.set_row_spacing(8);
-        let local_view = local_view.expect("local conflict view");
+        // `local_view` selalu terisi: loop di atas selalu berjalan untuk
+        // panel pertama. Gunakan let-else agar tidak panic bila loop berubah.
+        let Some(local_view) = local_view else { return };
         let copy = gtk::Button::with_label("Copy local panel text");
         let copy_view = local_view.clone();
         let label = info.clone();
@@ -1502,284 +985,6 @@ impl App {
             }
         }
     }
-}
-
-fn popdown_parent_popover(widget: &impl IsA<gtk::Widget>) {
-    if let Some(pop) = widget
-        .ancestor(gtk::Popover::static_type())
-        .and_then(|w| w.downcast::<gtk::Popover>().ok())
-    {
-        pop.popdown();
-    }
-}
-
-fn confirm_trash(window: &adw::ApplicationWindow, title: &str, description: &str, action_label: &str, message: AppMsg, sender: &ComponentSender<App>) {
-    let dialog = gtk::Window::builder().title(title).transient_for(window).modal(true).default_width(380).build();
-    let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
-    content.set_margin_top(18);
-    content.set_margin_bottom(18);
-    content.set_margin_start(18);
-    content.set_margin_end(18);
-    let label = gtk::Label::new(Some(description));
-    label.set_wrap(true);
-    label.set_halign(gtk::Align::Start);
-    content.append(&label);
-    let actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    actions.set_halign(gtk::Align::End);
-    let cancel = gtk::Button::with_label("Cancel");
-    let weak = dialog.downgrade();
-    cancel.connect_clicked(move |_| { if let Some(dialog) = weak.upgrade() { dialog.close(); } });
-    let delete = gtk::Button::with_label(action_label);
-    delete.add_css_class("destructive-action");
-    let weak = dialog.downgrade();
-    let tx = sender.input_sender().clone();
-    delete.connect_clicked(move |_| {
-        let _ = tx.send(message.clone());
-        if let Some(dialog) = weak.upgrade() { dialog.close(); }
-    });
-    let keys = gtk::EventControllerKey::new();
-    let weak = dialog.downgrade();
-    keys.connect_key_pressed(move |_, key, _, _| {
-        if key == gtk::gdk::Key::Escape {
-            if let Some(dialog) = weak.upgrade() { dialog.close(); }
-            return glib::Propagation::Stop;
-        }
-        glib::Propagation::Proceed
-    });
-    dialog.add_controller(keys);
-    actions.append(&cancel);
-    actions.append(&delete);
-    content.append(&actions);
-    dialog.set_child(Some(&content));
-    dialog.present();
-    cancel.grab_focus();
-}
-
-fn build_lore_popover<F>(on_submit: F) -> gtk::Popover
-where
-    F: Fn(String, String) + 'static,
-{
-    let popover = gtk::Popover::new();
-    let container = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    container.set_margin_top(12);
-    container.set_margin_bottom(12);
-    container.set_margin_start(12);
-    container.set_margin_end(12);
-    container.set_width_request(282);
-
-    let header = gtk::Label::new(Some("CATATAN DUNIA CERITA"));
-    header.set_halign(gtk::Align::Start);
-    header.add_css_class("section-heading");
-    container.append(&header);
-
-    let cat_lbl = gtk::Label::new(Some("Kategori"));
-    cat_lbl.set_halign(gtk::Align::Start);
-    cat_lbl.add_css_class("frontmatter-prop-key");
-    container.append(&cat_lbl);
-
-    let seg_box = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    seg_box.set_homogeneous(true);
-    seg_box.add_css_class("linked");
-
-    let btn_char = gtk::Button::with_label("Characters");
-    btn_char.add_css_class("studio-segment-active");
-    let btn_loc = gtk::Button::with_label("Locations");
-    let btn_lore = gtk::Button::with_label("Lore");
-
-    seg_box.append(&btn_char);
-    seg_box.append(&btn_loc);
-    seg_box.append(&btn_lore);
-    container.append(&seg_box);
-
-    let group_entry = gtk::Entry::new();
-    group_entry.set_placeholder_text(Some("Characters / Locations / Lore / Factions"));
-    group_entry.set_text("Characters");
-    container.append(&group_entry);
-
-    {
-        let ge = group_entry.clone();
-        let bc = btn_char.clone();
-        let bl = btn_loc.clone();
-        let br = btn_lore.clone();
-        btn_char.connect_clicked(move |_| {
-            ge.set_text("Characters");
-            bc.add_css_class("studio-segment-active");
-            bl.remove_css_class("studio-segment-active");
-            br.remove_css_class("studio-segment-active");
-        });
-    }
-    {
-        let ge = group_entry.clone();
-        let bc = btn_char.clone();
-        let bl = btn_loc.clone();
-        let br = btn_lore.clone();
-        btn_loc.connect_clicked(move |_| {
-            ge.set_text("Locations");
-            bl.add_css_class("studio-segment-active");
-            bc.remove_css_class("studio-segment-active");
-            br.remove_css_class("studio-segment-active");
-        });
-    }
-    {
-        let ge = group_entry.clone();
-        let bc = btn_char.clone();
-        let bl = btn_loc.clone();
-        let br = btn_lore.clone();
-        btn_lore.connect_clicked(move |_| {
-            ge.set_text("Lore");
-            br.add_css_class("studio-segment-active");
-            bc.remove_css_class("studio-segment-active");
-            bl.remove_css_class("studio-segment-active");
-        });
-    }
-
-    let title_lbl = gtk::Label::new(Some("Entity name / Note title"));
-    title_lbl.set_halign(gtk::Align::Start);
-    title_lbl.add_css_class("frontmatter-prop-key");
-    container.append(&title_lbl);
-
-    let title_entry = gtk::Entry::new();
-    title_entry.set_placeholder_text(Some("e.g. Alex or Mist Harbor"));
-    container.append(&title_entry);
-
-    let create_btn = gtk::Button::with_label("Create Worldbuilding Note");
-    create_btn.add_css_class("suggested-action");
-    create_btn.set_margin_top(2);
-
-    let on_submit = std::rc::Rc::new(on_submit);
-
-    {
-        let popover_weak = popover.downgrade();
-        let group_entry = group_entry.clone();
-        let title_entry = title_entry.clone();
-        let on_submit = on_submit.clone();
-        create_btn.connect_clicked(move |_| {
-            let title = title_entry.text().to_string();
-            if !title.trim().is_empty() {
-                let group = group_entry.text().to_string();
-                on_submit(group, title);
-                title_entry.set_text("");
-                if let Some(pop) = popover_weak.upgrade() {
-                    pop.popdown();
-                }
-            }
-        });
-    }
-
-    {
-        let create_btn = create_btn.clone();
-        title_entry.connect_activate(move |_| {
-            create_btn.emit_clicked();
-        });
-    }
-
-    container.append(&create_btn);
-    popover.set_child(Some(&container));
-    popover
-}
-
-fn build_snapshot_popover(sender: &ComponentSender<App>) -> gtk::Popover {
-    let popover = gtk::Popover::new();
-    let vbox = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    vbox.set_margin_top(10);
-    vbox.set_margin_bottom(10);
-    vbox.set_margin_start(10);
-    vbox.set_margin_end(10);
-    vbox.set_width_request(235);
-
-    let entry = gtk::Entry::new();
-    entry.set_placeholder_text(Some("Snapshot label (e.g. Before climax revision)"));
-
-    let btn = gtk::Button::with_label("Save Local Snapshot");
-    btn.add_css_class("suggested-action");
-
-    {
-        let tx = sender.input_sender().clone();
-        let pop_weak = popover.downgrade();
-        let entry_cl = entry.clone();
-        btn.connect_clicked(move |_| {
-            let text = entry_cl.text().to_string();
-            let opt = if text.trim().is_empty() {
-                None
-            } else {
-                Some(text)
-            };
-            let _ = tx.send(AppMsg::TakeSnapshot(opt));
-            entry_cl.set_text("");
-            if let Some(p) = pop_weak.upgrade() {
-                p.popdown();
-            }
-        });
-    }
-
-    {
-        let btn_cl = btn.clone();
-        entry.connect_activate(move |_| {
-            btn_cl.emit_clicked();
-        });
-    }
-
-    vbox.append(&entry);
-    vbox.append(&btn);
-    popover.set_child(Some(&vbox));
-    popover
-}
-
-fn build_targets_popover(sender: &ComponentSender<App>) -> gtk::Popover {
-    let popover = gtk::Popover::new();
-    let vbox = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    vbox.set_margin_top(10);
-    vbox.set_margin_bottom(10);
-    vbox.set_margin_start(10);
-    vbox.set_margin_end(10);
-    vbox.set_width_request(220);
-
-    let daily_lbl = gtk::Label::new(Some("Daily target (words):"));
-    daily_lbl.set_halign(gtk::Align::Start);
-    let daily_entry = gtk::Entry::new();
-    daily_entry.set_text("1000");
-
-    let novel_lbl = gtk::Label::new(Some("Manuscript target (words):"));
-    novel_lbl.set_halign(gtk::Align::Start);
-    let novel_entry = gtk::Entry::new();
-    novel_entry.set_text("80000");
-
-    let save_btn = gtk::Button::with_label("Save Targets");
-    save_btn.add_css_class("suggested-action");
-
-    {
-        let tx = sender.input_sender().clone();
-        let pop_weak = popover.downgrade();
-        let daily_entry = daily_entry.clone();
-        let novel_entry = novel_entry.clone();
-        save_btn.connect_clicked(move |_| {
-            let daily = daily_entry
-                .text()
-                .trim()
-                .parse::<usize>()
-                .unwrap_or(1_000);
-            let novel = novel_entry
-                .text()
-                .trim()
-                .parse::<usize>()
-                .unwrap_or(80_000);
-            let _ = tx.send(AppMsg::UpdateTargets {
-                daily_words: daily,
-                manuscript_words: novel,
-            });
-            if let Some(p) = pop_weak.upgrade() {
-                p.popdown();
-            }
-        });
-    }
-
-    vbox.append(&daily_lbl);
-    vbox.append(&daily_entry);
-    vbox.append(&novel_lbl);
-    vbox.append(&novel_entry);
-    vbox.append(&save_btn);
-    popover.set_child(Some(&vbox));
-    popover
 }
 
 #[relm4::component(pub)]
@@ -5582,8 +4787,4 @@ impl SimpleComponent for App {
             }
         }
     }
-}
-
-fn vault_contains(vault: Option<&Vault>, target: &Path) -> bool {
-    vault.and_then(|v| v.entry_by_path(target)).is_some()
 }

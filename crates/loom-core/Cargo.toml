@@ -9,11 +9,15 @@ repository.workspace = true
 license = "MIT"
 
 [features]
+# Catatan (pernah ada flag `typst-pdf = []` di sini): flag itu kosong dan tidak
+# dirujuk oleh kode mana pun (tidak ada `cfg(feature = "typst-pdf")`).
+# Dukungan Typst yang sebenarnya adalah **probe runtime**: `pdf_export.rs`
+# menjalankan `typst --version` dan `typst compile` bila binary-nya ada di PATH,
+# dengan fallback PDF 1.7 murni Rust bila tidak ada. Jadi tidak butuh feature
+# flag untuk mengaktifkannya. Flag dihapus agar tidak menyesatkan; bila kelak
+# `typst` dijadikan dependensi library (bukan CLI), barulah feature flag
+# diperlukan untuk menggerbang dependensi itu.
 default = []
-# Optional Typst typesetting pipeline flag (per PRD Section 3.2).
-# When `typst` is available on PATH or enabled, `.typ` print layouts compile via Typst,
-# with automatic pure-Rust PDF 1.7 book fallback so export works out-of-the-box anywhere.
-typst-pdf = []
 
 [dependencies]
 fs2 = "0.4"

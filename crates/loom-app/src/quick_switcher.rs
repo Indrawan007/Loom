@@ -11,9 +11,11 @@ use loom_core::Vault;
 use crate::app::{App, AppMsg};
 use crate::i18n::humanize_group_name;
 
+/// `popover` & `search_entry` dibaca langsung oleh `app.rs` (buka/tutup
+/// switcher), jadi perlu `pub(crate)`; `results_box` hanya dipakai internal.
 pub(crate) struct QuickSwitcherWidgets {
-    popover: gtk::Popover,
-    search_entry: gtk::Entry,
+    pub(crate) popover: gtk::Popover,
+    pub(crate) search_entry: gtk::Entry,
     results_box: gtk::Box,
 }
 

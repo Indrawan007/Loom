@@ -19,15 +19,17 @@ pub(crate) fn buffer_text(buf: &gtk::TextBuffer) -> String {
     buf.text(&start, &end, false).to_string()
 }
 
+/// Dibaca langsung oleh `view!` di `app.rs` (lewat `let` sebelum `view!`),
+/// sehingga field widget yang dipakai macro harus `pub(crate)`.
 pub(crate) struct InspectorControls {
-    status_dropdown: gtk::DropDown,
+    pub(crate) status_dropdown: gtk::DropDown,
     status_sig: glib::SignalHandlerId,
-    pov_entry: gtk::Entry,
+    pub(crate) pov_entry: gtk::Entry,
     pov_sig: glib::SignalHandlerId,
-    synopsis_view: gtk::TextView,
+    pub(crate) synopsis_view: gtk::TextView,
     synopsis_buf: gtk::TextBuffer,
     synopsis_sig: glib::SignalHandlerId,
-    notes_view: gtk::TextView,
+    pub(crate) notes_view: gtk::TextView,
     notes_buf: gtk::TextBuffer,
     notes_sig: glib::SignalHandlerId,
 }

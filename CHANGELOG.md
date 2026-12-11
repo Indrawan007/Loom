@@ -54,6 +54,15 @@ dan proyek ini menggunakan [Semantic Versioning](https://semver.org/lang/id/).
   `crates/loom-app/src/text_summary.rs`; method `App` hanya meneruskan.
   `app.rs` kini 4.790 baris (-14,3% dari 5.589).
 
+### Ditambahkan
+- `scripts/check-sample-vault.py`: validator `examples/sample-vault` tanpa
+  dependensi (khusus stdlib). Memeriksa blok frontmatter, `id` ULID yang unik,
+  setiap `[[WikiLink]]` menunjuk judul yang ada, dan `manuscript_order` di
+  `.loom/project.toml` menunjuk berkas nyata. Diuji dua arah: vault contoh lolos
+  (7 berkas, 0 error), dan vault rusak buatan sengaja tertangkap.
+- Langkah CI baru "Validate sample vault (dogfooding)" agar vault contoh tidak
+  diam-diam rusak saat fitur berubah.
+
 ### Test
 - Modul `text_summary.rs` menambah 4 unit test pertama di crate `loom-app`
   (label status simpan, fallback nama bab, nilai default tanpa vault).

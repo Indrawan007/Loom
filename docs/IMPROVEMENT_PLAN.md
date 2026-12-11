@@ -47,6 +47,7 @@
 | 3.4 | Uji performa vault besar (mis. 500–1.000 berkas `.md`): waktu indexing, watcher, dan scroll editor | [ ] |
 | 3.5 | Putuskan strategi platform: tetap Linux-only (GTK4) atau mulai rencanakan Windows/macOS — dokumentasikan di PRD | [ ] |
 | 3.6 | Siapkan rilis alpha pertama: tag `v0.1.0-alpha.1`, artefak Flatpak, dan catatan rilis GitHub | [ ] |
+| 3.7 | Dogfooding otomatis: `scripts/check-sample-vault.py` memvalidasi `examples/sample-vault` (frontmatter, ULID unik, semua `[[WikiLink]]` resolvable, `manuscript_order` konsisten) dan dijalankan di CI | [x] |
 
 ---
 

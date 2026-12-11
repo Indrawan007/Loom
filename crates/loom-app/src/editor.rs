@@ -1247,8 +1247,9 @@ fn apply_focus_mode_tags(buf: &gtk::TextBuffer, dim_tag: &gtk::TextTag) {
     }
 }
 
-/// Baris terakhir yang sudah dipusatkan tiap view, dipakai untuk membuang
-/// permintaan gulir yang berlebihan.
+// Baris terakhir yang sudah dipusatkan tiap view, dipakai untuk membuang
+// permintaan gulir yang berlebihan. (Komentar biasa: doc comment tidak
+// berlaku untuk invokasi macro `thread_local!`.)
 thread_local! {
     static LAST_TYPEWRITER_OFFSET: RefCell<HashMap<usize, i32>> = RefCell::new(HashMap::new());
 }
